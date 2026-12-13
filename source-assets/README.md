@@ -25,3 +25,8 @@ Notes:
 - "the best V60" has no photo: the printed menu shows only a "?" for it.
 - `iced-spanish-latte` uses the menu's shared generic iced-latte photo (the menu reuses it for several iced drinks).
 - Cut-outs have empty transparent space above the cup; trim it when optimizing.
+
+## fonts/ (demo files — commercial licenses needed before launch, see CREDITS.md)
+- `cs-lamont-regular-demo.otf` — CS Lamont demo (FontSpace, craftsupplyco). Letters A–Z a–z and space only: no digits, no punctuation. License note: `cs-lamont-license.txt`.
+- `gerstein-regular-demo.otf` — Gerstein demo (FontSpace, Grezline Studio). Full Latin-1, digits, quotes, dashes. License note: `gerstein-license.txt`.
+- Build the shipped `.woff2` files with `npm run assets:fonts` (needs `pip install fonttools brotli`). The body font (Bricolage Grotesque, OFL) is read from the `@fontsource-variable/bricolage-grotesque` dev dependency.

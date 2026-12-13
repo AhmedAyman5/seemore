@@ -1,130 +1,264 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "lenis/dist/lenis.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/* ----------------------------------------------------------------------------
+   fonts — built by scripts/fonts.py from source-assets/fonts (npm run assets:fonts)
+
+   CS Lamont (demo) has letters and space only. Its missing digits and
+   punctuation come from an explicit second face in the SAME family: Bricolage
+   Grotesque cut at weight 800, limited by unicode-range. So "?" in a display
+   line is always that face, never whatever the OS happens to have.
+   Gerstein (demo) covers all of Latin-1, digits, quotes and dashes: prices are
+   always Gerstein. Both demo files got a no-break space (U+00A0) mapped to space.
+   -------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: "CS Lamont";
+  src: url("/fonts/cs-lamont.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020, U+0041-005A, U+0061-007A, U+00A0;
+}
+
+@font-face {
+  font-family: "CS Lamont";
+  src: url("/fonts/cs-lamont-fallback.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  /* keep in sync with LAMONT_MISSING in scripts/fonts.py */
+  unicode-range: U+0021-0040, U+005B-0060, U+007B-007E, U+00A1-00FF, U+2013-2014,
+    U+2018-201F, U+2026;
+}
+
+@font-face {
+  font-family: "Gerstein";
+  src: url("/fonts/gerstein.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ----------------------------------------------------------------------------
+   brand tokens — utilities: bg-navy, text-cream, bg-tint-matcha, font-display …
+   -------------------------------------------------------------------------- */
+
+@theme {
+  /* sampled from the café's files (CLAUDE.md §5) */
+  --color-navy: #234a83; /* menu */
+  --color-deep-blue: #0d4d80; /* logo background */
+  --color-cream: #fcf9f2;
+
+  /* tints and shades of the three — no new hues */
+  --color-cream-deep: #f3ecde; /* paper, quiet surfaces */
+  --color-navy-soft: #e1e7f0; /* navy wash on cream */
+  --color-navy-muted: #4a6390; /* secondary text on cream */
+  --color-navy-line: #cbd3e0; /* hairlines on cream (decorative, not text) */
+  --color-night: #0b1e38; /* 2 AM — where the sky ends */
+  --color-night-raised: #16305a; /* surfaces at night */
+  --color-night-muted: #afbcd2; /* secondary text at night */
+
+  /* drink scene tints, sampled from the product photos (opaque pixels only).
+     each has its own ink so text on it stays AA */
+  --color-tint-matcha: #a6b379;
+  --color-tint-matcha-ink: #0b1e38;
+  --color-tint-rose: #e8d3d9;
+  --color-tint-rose-ink: #234a83;
+  --color-tint-mango: #d4c792;
+  --color-tint-mango-ink: #234a83;
+  --color-tint-citric: #1f7a7b; /* sampled #268d8e, one step deeper so cream text passes */
+  --color-tint-citric-ink: #fcf9f2;
+
+  --font-display: "CS Lamont", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-menu: "Gerstein", Georgia, ui-serif, serif;
+  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+
+  --ease-ui: cubic-bezier(0.215, 0.61, 0.355, 1); /* ≈ power3.out */
+  --ease-scene: cubic-bezier(0.455, 0.03, 0.515, 0.955); /* ≈ power2.inOut */
+}
+
+/* the day → night background. A registered <color> so GSAP and CSS can
+   interpolate it; the page-wide ScrollTrigger will scrub it cream → night. */
+@property --sky {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fcf9f2;
+}
+
+@property --sky-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #234a83;
+}
+
+/* ----------------------------------------------------------------------------
+   shadcn semantic variables → brand
+   -------------------------------------------------------------------------- */
+
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-display);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-sky: var(--sky);
+  --color-sky-ink: var(--sky-ink);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* day (8 AM): cream paper, navy ink */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+  --sky: var(--color-cream);
+  --sky-ink: var(--color-navy);
+
+  --background: var(--color-cream);
+  --foreground: var(--color-navy);
+  --card: var(--color-cream);
+  --card-foreground: var(--color-navy);
+  --popover: var(--color-cream);
+  --popover-foreground: var(--color-navy);
+  --primary: var(--color-navy);
+  --primary-foreground: var(--color-cream);
+  --secondary: var(--color-cream-deep);
+  --secondary-foreground: var(--color-navy);
+  --muted: var(--color-cream-deep);
+  --muted-foreground: var(--color-navy-muted);
+  --accent: var(--color-navy-soft);
+  --accent-foreground: var(--color-navy);
+  --destructive: oklch(0.577 0.245 27.325); /* functional only, never decorative */
+  --border: var(--color-navy-line);
+  --input: var(--color-navy-line);
+  --ring: var(--color-navy);
+  --chart-1: var(--color-navy);
+  --chart-2: var(--color-deep-blue);
+  --chart-3: var(--color-navy-muted);
+  --chart-4: var(--color-navy-line);
+  --chart-5: var(--color-cream-deep);
+  --radius: 0.875rem;
+  --sidebar: var(--color-cream);
+  --sidebar-foreground: var(--color-navy);
+  --sidebar-primary: var(--color-navy);
+  --sidebar-primary-foreground: var(--color-cream);
+  --sidebar-accent: var(--color-navy-soft);
+  --sidebar-accent-foreground: var(--color-navy);
+  --sidebar-border: var(--color-navy-line);
+  --sidebar-ring: var(--color-navy);
 }
 
+/* night (2 AM): put .dark on a section that sits on the night sky
+   (visit us, footer) and shadcn components follow */
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+  --background: var(--color-night);
+  --foreground: var(--color-cream);
+  --card: var(--color-night-raised);
+  --card-foreground: var(--color-cream);
+  --popover: var(--color-night-raised);
+  --popover-foreground: var(--color-cream);
+  --primary: var(--color-cream);
+  --primary-foreground: var(--color-navy);
+  --secondary: var(--color-night-raised);
+  --secondary-foreground: var(--color-cream);
+  --muted: var(--color-night-raised);
+  --muted-foreground: var(--color-night-muted);
+  --accent: var(--color-night-raised);
+  --accent-foreground: var(--color-cream);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: rgb(252 249 242 / 0.14);
+  --input: rgb(252 249 242 / 0.2);
+  --ring: var(--color-cream);
+  --sidebar: var(--color-night);
+  --sidebar-foreground: var(--color-cream);
+  --sidebar-primary: var(--color-cream);
+  --sidebar-primary-foreground: var(--color-navy);
+  --sidebar-accent: var(--color-night-raised);
+  --sidebar-accent-foreground: var(--color-cream);
+  --sidebar-border: rgb(252 249 242 / 0.14);
+  --sidebar-ring: var(--color-cream);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
-  body {
-    @apply bg-background text-foreground;
-    }
+  }
   html {
     @apply font-sans;
+    background-color: var(--sky);
+    color: var(--sky-ink);
+    /* single-weight display faces must never be faux-bolded or faux-italicised */
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply text-foreground;
+    min-height: 100svh;
+  }
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
     }
+  }
+}
+
+/* menu-style vertical category names (logical: follows writing direction) */
+@utility writing-vertical {
+  writing-mode: vertical-rl;
+}
+
+/* a price: always the menu face, lining figures, never wraps "140 egp" apart */
+@utility price {
+  font-family: var(--font-menu);
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
 }

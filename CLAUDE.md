@@ -33,6 +33,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 
 - Installed: Vite 8, React, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), shadcn/ui (Radix UI primitives, Nova preset, Lucide icons), alias `@/` → `src/`.
 - Planned (install when a task first needs them): `gsap` + `@gsap/react` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`, `sharp`.
+- GSAP: only `gsap`, `ScrollTrigger` and `useGSAP` load globally. Every other plugin (SplitText, DrawSVG, MorphSVG, Flip) is loaded with the helper in `src/lib/gsap.ts` inside the chunk of the section that uses it.
 - React Bits and 21st.dev pieces are allowed as starting points, but restyle them until they look like seemore, not the demo.
 - You may add another library, effect or asset if it clearly adds to the wow, when: its license allows commercial client work (check it), it is lazy-loaded if heavy, it stays inside the budgets in section 10, and you add a row to `CREDITS.md` (name, source, author, license, why).
 - shadcn: ask before `shadcn add` from any URL or non-default registry, and before any `--overwrite`.
@@ -44,7 +45,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 - Name: always **seemore**, lowercase. Voice: lowercase, short, playful, confident — like the printed menu ("manual brews", "warm brews").
 - Colors (sampled from their files): navy `#234A83` (menu), deep blue `#0D4D80` (logo background), cream `#FCF9F2`. Define them as tokens in `src/index.css`. Each drink may tint its own scene (matcha green, rose pink, mango yellow, citric blue) — no other new brand colors.
 - Fonts: **CS Lamont** for display and category headings, **Gerstein** for item names (both from the printed menu; demo files for the pitch, licenses bought later). Body text: one readable OFL sans.
-- Logo: the "seemore" wordmark, cream on blue. Never stretch, flip or recolor it outside the brand colors.
+- Logo: vector wordmark in `source-assets/brand/seemore-wordmark.svg` (one path per letter: s-e-e-m-o-r-e), with the "specialty coffee" descriptor in `seemore-wordmark-specialty-coffee.svg`, and the menu's hand-drawn arrow in `menu-squiggle-arrow.svg`. Never stretch, flip or recolor it outside the brand colors.
 - Real brand lines — use verbatim, never invent new slogans and present them as theirs: "ready to see what others miss?" · "see what others miss" · "see more love today!"
 
 ## 6. The mascot — the GOAT
@@ -64,11 +65,13 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 Menu data (prices in egp):
 
 - warm brews: spanish latte 120 · tiramisu latte 140 · flat white 110 · salted caramel latte 120
-- iced coffee: iced spanish latte 140 · iced rose latte 140 · iced apple pie latte 140 · classic iced latte 120
+- iced coffee: iced spanish latte 140 · iced rose latte 140 · iced apple pie latte 140 · iced mocha 140
 - matcha: rose cloud matcha 180 · mango cloud matcha 180 · strawberry cloud matcha 180 · classic iced matcha 140
 - sparkling: blue citric mojito 120 · passion fruit mojito 120 · blueberry mojito 120 · lavender mojito 120
 - cacao: kinder chocolate 140
-- manual brews: V60 150 (hot / iced) · exotic V60 180 (hot / iced) · the best V60 1,000 (the printed menu shows a "?" cup for it)
+- manual brews: the best V60 1,000 (the printed menu shows only a "?" for it — no photo)
+- Photos: every item above has a cut-out in `source-assets/products/<slug>.png` except "the best V60" — design our own mystery cup for it. `iced-spanish-latte` uses the menu's shared generic iced-latte photo.
+- The page shows ONLY the items listed above — never more of the menu. The full menu is reached through the "see the full menu" link.
 
 Where they go:
 
@@ -97,9 +100,11 @@ Across the page: lens cursor on desktop, finger lens ~60 px above the finger on 
 
 ## 10. Performance and accessibility budgets
 
+- First paint needs no JavaScript: a static boot screen in `index.html` (inline critical CSS, inline SVG wordmark, the intro line) that matches the intro's first frame. React takes it over without a visible jump. Built together with the intro scene.
 - LCP ≤ 2.5 s on mobile 4G: the first paint is a still poster `<img>` with high fetch priority; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
 - One WebGL canvas for the whole page (drei `View` per section). Stop rendering when off-screen. DPR cap: 1.5 on phones, 2 on desktop.
 - Initial JS ≤ 200 KB gzipped before the 3D chunk. GLB ≤ 1.5 MB. Product images ≤ 60 KB each (WebP or AVIF, sized to their slot).
+- Product cut-outs are only ~425–555 px wide. Never display one wider than ~260 CSS px, so 2× screens stay sharp. Big hero moments use 3D, shaders, type or the goat — never an upscaled photo.
 - `prefers-reduced-motion`: crossfades instead of scrubbed motion; the lens and the goat stay, but calm.
 - No WebGL → posters and stills; all content stays readable.
 - Text over images or video sits on a dark gradient (WCAG AA). Visible focus states, keyboard-reachable menu, Radix dialogs, real alt text.
