@@ -1,0 +1,121 @@
+# CLAUDE.md — seemore landing page
+
+## 1. What we are building
+
+- A single cinematic landing page for **seemore**, an existing specialty café at 2 Saad Zaghloul St, Mansoura, Egypt.
+- It is a **pitch**: Ahmed shows it to the café owner to win the project. The owner must say "wow" in the first 5 seconds and keep saying it until the footer — **on a phone exactly as much as on a laptop**.
+- One page only. No backend, no ordering, no CMS. English only, but i18n-ready: logical CSS (`margin-inline`, `inset-inline`), no hard-coded left/right.
+- You have full creative freedom inside the rules below. Bold ideas are welcome — propose them in your report.
+
+## 2. How we work (hard rules)
+
+- Ahmed reviews and commits. **Never run `git commit`, `git push`, or anything that rewrites git history.**
+- Stop every dev server, preview or watcher you start before you finish.
+- This machine is Windows: use PowerShell-compatible commands.
+- Before finishing any task: `npm run build` and `npm run lint` pass; open the page with Playwright MCP at 360, 390, 768 and 1440 px wide, scroll through what you changed, read the console, fix what you find.
+- Final message: first line `FINISHED`, then a report (what you built, files changed, decisions and why, what you could not do, problems you noticed anywhere, perf numbers you measured), then **one** suggested commit message in Conventional Commits format.
+- If this file conflicts with a task prompt, stop and say so in the report instead of guessing.
+
+## 3. Skills — read before the work
+
+| Before you…                                                     | Read                                                                                                           |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| animate anything, scroll, smooth scroll                         | `cafe-motion`, `gsap-react`, `gsap-scrolltrigger`, `gsap-performance`                                          |
+| touch the 3D scene, shaders, the goat, the pour                 | `cafe-motion`, `threejs-react-three-fiber`, `threejs-shaders`, `threejs-performance`, `threejs-asset-pipeline` |
+| add, convert or compress any image, video, font, model or sound | `cafe-media`                                                                                                   |
+| build or restyle UI                                             | `frontend-design`, `shadcn`                                                                                    |
+| write React components                                          | `vercel-react-best-practices`                                                                                  |
+| say a section is done                                           | `core-web-vitals`, `accessibility` (web-quality-skills)                                                        |
+
+For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F — check current docs with **Context7** before writing code. Do not rely on memory of older versions.
+
+## 4. Stack
+
+- Installed: Vite 8, React, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), shadcn/ui (Radix UI primitives, Nova preset, Lucide icons), alias `@/` → `src/`.
+- Planned (install when a task first needs them): `gsap` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`.
+- React Bits and 21st.dev pieces are allowed as starting points, but restyle them until they look like seemore, not the demo.
+- You may add another library, effect or asset if it clearly adds to the wow, when: its license allows commercial client work (check it), it is lazy-loaded if heavy, it stays inside the budgets in section 10, and you add a row to `CREDITS.md` (name, source, author, license, why).
+- shadcn: ask before `shadcn add` from any URL or non-default registry, and before any `--overwrite`.
+- Never install skills, plugins or MCP servers.
+- Playwright MCP: open `localhost` URLs only.
+
+## 5. Brand
+
+- Name: always **seemore**, lowercase. Voice: lowercase, short, playful, confident — like the printed menu ("manual brews", "warm brews").
+- Colors (sampled from their files): navy `#234A83` (menu), deep blue `#0D4D80` (logo background), cream `#FCF9F2`. Define them as tokens in `src/index.css`. Each drink may tint its own scene (matcha green, rose pink, mango yellow, citric blue) — no other new brand colors.
+- Fonts: **CS Lamont** for display and category headings, **Gerstein** for item names (both from the printed menu; demo files for the pitch, licenses bought later). Body text: one readable OFL sans.
+- Logo: the "seemore" wordmark, cream on blue. Never stretch, flip or recolor it outside the brand colors.
+- Real brand lines — use verbatim, never invent new slogans and present them as theirs: "ready to see what others miss?" · "see what others miss" · "see more love today!"
+
+## 6. The mascot — the GOAT
+
+- Look (from the real 3D-printed figurine): royal-blue goat, white horns, white dripping beard, white collar, white hoof tips and tail tip, black sunglasses, holds a navy seemore cup, one front hoof on a white rock, stands on a seemore base.
+- Personality: cool, confident, chill, a bit of a show-off — he is the G.O.A.T. Moves slow and smooth, never frantic. Small reactions, no slapstick.
+- Shades stay on. He lowers them a little once in the story; he takes them off only in the footer finale.
+- Never off-model: no new outfits, props, colors or text on him. Speech: one short line at most.
+
+## 7. Content truth (hard rules)
+
+- Never invent menu items, prices, ingredients, descriptions, reviews, ratings, numbers, history, awards, people or social handles.
+- All menu data lives in `src/data/menu.ts` — the single source of truth. Prices below were verified by eye against every page of the printed menu. Do NOT read prices from PDF text extraction: its column order is wrong.
+- Missing info → list it as a `TODO` in the report. Never a placeholder that looks real.
+- Facts we can use: address "2 Saad Zaghloul St, Mansoura, Dakahlia, Egypt"; opening hours "8:00 AM – 2:00 AM"; socials via Linktree `https://linktr.ee/seemore.eg`; full menu `https://drive.google.com/file/d/1_PZA1KBvNjG3MgEceap69AvvpoBYI27X/view`; map = a Google Maps search link for the address.
+
+Menu data (prices in egp):
+
+- warm brews: spanish latte 120 · tiramisu latte 140 · flat white 110 · salted caramel latte 120
+- iced coffee: iced spanish latte 140 · iced rose latte 140 · iced apple pie latte 140 · classic iced latte 120
+- matcha: rose cloud matcha 180 · mango cloud matcha 180 · strawberry cloud matcha 180 · classic iced matcha 140
+- sparkling: blue citric mojito 120 · passion fruit mojito 120 · blueberry mojito 120 · lavender mojito 120
+- cacao: kinder chocolate 140
+- manual brews: V60 150 (hot / iced) · exotic V60 180 (hot / iced) · the best V60 1,000 (the printed menu shows a "?" cup for it)
+
+Where they go:
+
+- Menu teaser: the 4 tabs warm brews, iced coffee, matcha, sparkling (4 items each) + a hidden 5th card, "the best V60", revealed by the lens or a long-press. Present it as a hidden find on our page — never claim it is a secret item of the café.
+- Signature drinks: tiramisu latte · rose cloud matcha · mango cloud matcha · blue citric mojito · kinder chocolate.
+- The pour: iced spanish latte.
+
+## 8. Page storyboard (in order)
+
+0. **intro — "the lens"**: navy screen, two sunglasses lenses draw in, the logo writes inside a lens, "ready to see what others miss?", a big "see more" button. That tap asks iOS motion permission, starts sound if chosen, and irises the lens open into the hero. Real loading progress.
+1. **hero**: the GOAT in 3D on cream. Head follows the pointer (desktop) or phone tilt (mobile, drag fallback). The lens shows a hidden "seemore view" of the scene. On scroll the camera orbits and he raises his cup.
+2. **the pour**: the camera dives into the clear seemore cup; scroll drives ice → milk → espresso swirling into an iced spanish latte. Shader, not video. Scrolling back un-pours.
+3. **story — "see what others miss"**: only real facts (name, Mansoura, brand lines, hours). The goat lowers his shades a little.
+4. **signature drinks**: real cut-out photos under condensation fog you wipe with the lens or a finger; the background takes each drink's color.
+5. **menu teaser**: the most important content. Tabs, cards with real photos, item detail (dialog on desktop, bottom drawer on mobile), a clear "see the full menu" CTA to the Drive link.
+6. **visit us**: the background has reached night navy; hours, address, map button, Linktree button; a small goat pointing.
+7. **footer finale**: the logo draws stroke by stroke; the goat takes off his shades and throws them at the screen; they become the "see more love today!" CTA. Easter egg: tap the goat 3 times → a little jump (and a goat sound if sound is on).
+
+Across the page: lens cursor on desktop, finger lens ~60 px above the finger on mobile (long-press); the background moves from cream (8 AM) to navy (2 AM) as you scroll; sound is off by default with a toggle.
+
+## 9. Mobile parity (hard rule)
+
+- Mobile is not a lite version. Every desktop interaction has a touch equivalent: hover → tap or long-press; pointer-follow → device tilt (permission asked inside the intro tap) with drag fallback; horizontal pinned scroll → full-screen swipe cards.
+- Design and test at 360 px first. Use `svh` / `dvh` units for pinned scenes. Lenis keeps native touch scrolling.
+- Quality tiers (detect-gpu) may lower resolution, effects and texture size. They never remove the story, the lens, the goat, the pour or the menu.
+
+## 10. Performance and accessibility budgets
+
+- LCP ≤ 2.5 s on mobile 4G: the first paint is a still poster `<img>` with high fetch priority; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
+- One WebGL canvas for the whole page (drei `View` per section). Stop rendering when off-screen. DPR cap: 1.5 on phones, 2 on desktop.
+- Initial JS ≤ 200 KB gzipped before the 3D chunk. GLB ≤ 1.5 MB. Product images ≤ 60 KB each (WebP or AVIF, sized to their slot).
+- `prefers-reduced-motion`: crossfades instead of scrubbed motion; the lens and the goat stay, but calm.
+- No WebGL → posters and stills; all content stays readable.
+- Text over images or video sits on a dark gradient (WCAG AA). Visible focus states, keyboard-reachable menu, Radix dialogs, real alt text.
+
+## 11. Design quality
+
+- Avoid template tells: an accented word in every headline, ALL-CAPS eyebrow labels, identical cards everywhere, "→" on every link, generic gradients.
+- Every section must look like seemore (navy and cream, the menu's pill labels and vertical category names), not like a component demo.
+
+## 12. Folder map
+
+- `src/components/sections/` — one file per section
+- `src/components/ui/` — shadcn components
+- `src/three/` — canvas, scenes, shaders, models
+- `src/lib/` — hooks, motion setup, quality tiers
+- `src/data/menu.ts` — menu data
+- `public/` — shipped assets (rules in `cafe-media`)
+- `source-assets/` — originals, never shipped
+- `CREDITS.md` — one row per external asset, component or library beyond the base stack
