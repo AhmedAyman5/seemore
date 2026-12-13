@@ -32,7 +32,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 ## 4. Stack
 
 - Installed: Vite 8, React, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), shadcn/ui (Radix UI primitives, Nova preset, Lucide icons), alias `@/` → `src/`.
-- Planned (install when a task first needs them): `gsap` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`.
+- Planned (install when a task first needs them): `gsap` + `@gsap/react` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`, `sharp`.
 - React Bits and 21st.dev pieces are allowed as starting points, but restyle them until they look like seemore, not the demo.
 - You may add another library, effect or asset if it clearly adds to the wow, when: its license allows commercial client work (check it), it is lazy-loaded if heavy, it stays inside the budgets in section 10, and you add a row to `CREDITS.md` (name, source, author, license, why).
 - shadcn: ask before `shadcn add` from any URL or non-default registry, and before any `--overwrite`.
