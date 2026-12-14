@@ -6,6 +6,9 @@ Run: npm run assets:fonts   (needs: pip install fonttools brotli)
 - cs-lamont-fallback.woff2  digits + punctuation CS Lamont is missing, cut from Bricolage Grotesque
                             at wght 800 so they match its weight. Declared under the same family
                             with a unicode-range, so the fallback is explicit, never silent.
+- cs-lamont-boot.woff2      the same cut, "?" only: the one fallback glyph the boot screen's line
+                            needs. It and cs-lamont.woff2 are inlined into index.html as data URIs
+                            (src/critical.css), so the first paint never waits for a font.
 - gerstein.woff2            Gerstein demo: Latin-1 + quotes, dashes, ellipsis
 - bricolage-grotesque.woff2 body font (OFL). Optical size pinned to 14 (the text cut),
                             weight stays variable 200-800. Latin only.
@@ -35,8 +38,12 @@ LATIN = [
     *range(0xA0, 0x100),
     0x2013, 0x2014, *range(0x2018, 0x2020), 0x2026,
 ]
-# Everything in LATIN that CS Lamont does not have (keep in sync with LAMONT_FALLBACK_RANGE in index.css)
+# Everything in LATIN that CS Lamont does not have. "?" is split off into the
+# inlined boot face. Keep both in sync with the unicode-ranges of the CS Lamont
+# @font-face rules in src/critical.css (boot) and src/index.css (fallback).
 LAMONT_MISSING = [c for c in LATIN if c not in LETTERS]
+BOOT_EXTRA = [0x3F]
+LAMONT_FALLBACK = [c for c in LAMONT_MISSING if c not in BOOT_EXTRA]
 
 
 def add_nbsp(font: TTFont) -> None:
@@ -74,7 +81,10 @@ def main() -> None:
 
     # display cut (opsz 96) at its heaviest weight, so it sits next to CS Lamont
     heavy = instantiateVariableFont(TTFont(BRICOLAGE), {"opsz": 96, "wght": 800})
-    write_subset(heavy, LAMONT_MISSING, OUT / "cs-lamont-fallback.woff2")
+    write_subset(heavy, LAMONT_FALLBACK, OUT / "cs-lamont-fallback.woff2")
+
+    heavy = instantiateVariableFont(TTFont(BRICOLAGE), {"opsz": 96, "wght": 800})
+    write_subset(heavy, BOOT_EXTRA, OUT / "cs-lamont-boot.woff2")
 
     print(f"{'file':28} {'bytes':>8}")
     for f in sorted(OUT.glob("*.woff2")):

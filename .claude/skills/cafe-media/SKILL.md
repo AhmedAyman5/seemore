@@ -86,6 +86,7 @@ pyftsubset source-assets/fonts/CSLamont.otf --unicodes="U+0020-007E,U+00A0-00FF,
 
 - Same for Gerstein and the body font. Latin subset only (English site).
 - `@font-face` with `font-display: swap`. Preload only the display font used above the fold.
+- Exception: the display font used by the boot screen is inlined as a data URI in the critical CSS (it is tiny), so the first paint never waits for it.
 
 ## 8. Sounds
 

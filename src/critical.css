@@ -1,0 +1,485 @@
+/* ============================================================================
+   critical.css — inlined into index.html as a <style> by
+   scripts/vite-plugin-boot-screen.ts (never imported from JS).
+
+   It paints the static boot screen with no JavaScript, and it styles the React
+   intro, which renders the very same first frame on top of it — one set of
+   rules for both, so the handover cannot jump. Plain CSS, no Tailwind: it must
+   not depend on the main stylesheet.
+
+   Modes (class on <html>, set by the inline script in index.html):
+     .no-js       no JavaScript, or the app failed to load → the boot screen is
+                  a small static page (lenses drawn, links shown), never a trap
+     .js          the boot screen / intro is a fixed overlay above the page
+     .intro-lock  scrolling is locked while the intro is open
+   ========================================================================== */
+
+/* The display face lives here (not in index.css) because it is INLINED:
+   scripts/vite-plugin-boot-screen.ts turns every url("/fonts/….woff2") in this
+   file into a data URI, so the boot screen and the intro line paint in CS Lamont
+   from the first frame — no request, no wait, no swap, downloaded once. Keep
+   only tiny faces here.
+   CS Lamont (demo) has letters and space only. The line's "?" comes from
+   cs-lamont-boot.woff2 (Bricolage Grotesque cut at 800, "?" only); the other
+   digits and punctuation from cs-lamont-fallback.woff2, declared in index.css.
+   Keep the unicode-ranges in sync with scripts/fonts.py. */
+@font-face {
+  font-family: "CS Lamont";
+  src: url("/fonts/cs-lamont.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020, U+0041-005A, U+0061-007A, U+00A0;
+}
+
+@font-face {
+  font-family: "CS Lamont";
+  src: url("/fonts/cs-lamont-boot.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+003F;
+}
+
+/* ---- scroll lock (native). Lenis is locked separately by the intro.
+   The reserved gutter keeps the page from shifting when the scrollbar returns;
+   the navy fills that gutter while the overlay is up. */
+html.intro-lock {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  background-color: #234a83;
+}
+
+html.intro-lock body {
+  overflow: hidden;
+}
+
+/* ---- the intro / boot screen ------------------------------------------- */
+
+.intro {
+  --intro-navy: #234a83;
+  --intro-cream: #fcf9f2;
+  --intro-night: #0b1e38;
+  /* the wordmark and the line before the shades are on: navy-muted, "unlit" */
+  --intro-unlit: #4a6390;
+  --intro-ease: cubic-bezier(0.215, 0.61, 0.355, 1);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-block-size: 100svh;
+  padding-block: max(3.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-bottom));
+  padding-inline: max(0.75rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  background-color: var(--intro-navy);
+  color: var(--intro-cream);
+  font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.intro *,
+.intro *::before,
+.intro *::after {
+  box-sizing: border-box;
+}
+
+.js .intro {
+  position: fixed;
+  inset: 0;
+  /* the scrollbar gutter can start at a fractional pixel: run 2px into it (it
+     clips fixed content) so no hairline of the page shows at that edge */
+  inset-inline-end: -2px;
+  z-index: 100;
+  min-block-size: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  /* one-finger drags reach the shades' glare; pinch-zoom stays available */
+  touch-action: pinch-zoom;
+  outline: none;
+}
+
+/* the static boot screen sits above the React intro until React takes over */
+.js #boot {
+  z-index: 101;
+}
+
+.intro-main {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1.5rem, 5svh, 2.75rem);
+  inline-size: 100%;
+}
+
+/* the shades + wordmark. Height follows the viewBox (496 × 170 ≈ 2.92);
+   the last term keeps it from crowding short screens */
+.intro-art {
+  display: block;
+  inline-size: min(100%, 58rem, (100svh - 19rem) * 2.9);
+  block-size: auto;
+  overflow: visible;
+}
+
+.intro-line {
+  margin: 0;
+  max-inline-size: 11.5em;
+  font-family: "CS Lamont", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(2rem, 1.35rem + 2.5vw, 3.5rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.04;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--intro-unlit);
+}
+
+.intro-cta {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: 4rem;
+  margin-block-start: 1.5rem;
+}
+
+/* laptops and tablets: one centred group, the button right under the line */
+@media (min-width: 48rem) and (min-height: 36rem) {
+  .js .intro {
+    justify-content: center;
+  }
+
+  .intro-main {
+    flex: none;
+  }
+
+  .intro-cta {
+    block-size: 4.75rem;
+    margin-block-start: clamp(2rem, 7svh, 3.75rem);
+  }
+
+}
+
+@media (min-width: 64rem) {
+  .intro-line {
+    max-inline-size: 20em;
+  }
+}
+
+/* phones held sideways: less air, so the shades keep their size */
+@media (max-height: 30rem) {
+  .intro {
+    padding-block-start: max(2.75rem, env(safe-area-inset-top));
+  }
+
+  .intro-main {
+    gap: 0.75rem;
+  }
+
+  .intro-art {
+    inline-size: min(100%, 58rem, (100svh - 12.5rem) * 2.9);
+  }
+
+  .intro-line {
+    max-inline-size: 20em;
+    font-size: 1.75rem;
+  }
+
+  .intro-cta {
+    block-size: 3.5rem;
+    margin-block-start: 0.75rem;
+  }
+}
+
+/* ---- the art: shades + wordmark (markup: src/components/sections/intro-stage.ts) */
+
+.intro-art .shades {
+  visibility: hidden;
+}
+
+/* opaque on purpose: the iris swaps these for identical lenses over holes */
+.intro-art .shades-glass {
+  fill: var(--intro-night);
+  opacity: 0;
+}
+
+.intro-art .wordmark-letter {
+  fill: var(--intro-unlit);
+  stroke: var(--intro-cream);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-opacity: 0;
+}
+
+.intro-art .shades-glare {
+  fill: none;
+  stroke: var(--intro-cream);
+  stroke-opacity: 0.4;
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.intro-art .shades-glint {
+  fill: var(--intro-cream);
+  fill-opacity: 0.16;
+}
+
+/* the boot screen is not frozen while the app loads: the same light band as the
+   React glint (intro.tsx: glint()) crosses the still-undrawn lenses now and
+   then. --glint-travel is set on the boot <svg> (intro-stage.ts). At takeover
+   the React intro finishes a sweep in progress, so nothing jumps. */
+@media (prefers-reduced-motion: no-preference) {
+  .js #boot .shades-glint {
+    visibility: visible;
+    animation: boot-glint 3.2s 0.5s infinite;
+  }
+}
+
+@keyframes boot-glint {
+  0% {
+    transform: translateX(0);
+    /* GSAP power2.inOut */
+    animation-timing-function: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  }
+
+  /* 0.9 s sweep, then parked past the art (clipped away) until the next one */
+  28.125%,
+  100% {
+    transform: translateX(var(--glint-travel));
+  }
+}
+
+.intro-art .shades-frame {
+  fill: none;
+  stroke: var(--intro-cream);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.intro-art .shades-knock {
+  fill: #000;
+  stroke: #000;
+  stroke-width: 9;
+  stroke-linejoin: round;
+}
+
+.intro-art .shades-sparkle {
+  fill: var(--intro-cream);
+  opacity: 0;
+}
+
+/* ---- React-only controls (absent from the boot screen's first frame) ---- */
+
+.intro-see-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: min(100%, 21rem);
+  block-size: 100%;
+  padding: 0 2rem;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--intro-cream);
+  color: var(--intro-navy);
+  font-family: "CS Lamont", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  font-size: 2.125rem;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    background-color 0.4s var(--intro-ease),
+    color 0.4s var(--intro-ease),
+    box-shadow 0.4s var(--intro-ease),
+    scale 0.2s var(--intro-ease);
+}
+
+@media (min-width: 48rem) and (min-height: 36rem) {
+  .intro-see-more {
+    inline-size: 20rem;
+    font-size: 2.5rem;
+  }
+}
+
+.intro-see-more:hover {
+  background-color: #f3ecde;
+}
+
+.intro-see-more:active {
+  scale: 0.97;
+}
+
+.intro-see-more:focus-visible,
+.intro-skip:focus-visible {
+  outline: 3px solid var(--intro-cream);
+  outline-offset: 4px;
+}
+
+/* still loading what the hero needs: an outline pill whose ring draws with the
+   real progress; it fills cream once everything is in */
+.intro-see-more[data-ready="false"] {
+  background-color: transparent;
+  color: var(--intro-cream);
+  box-shadow: inset 0 0 0 2px rgb(252 249 242 / 0.22);
+}
+
+.intro-see-more-ring {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s var(--intro-ease);
+}
+
+.intro-see-more[data-ready="false"] .intro-see-more-ring {
+  opacity: 1;
+}
+
+.intro-see-more-ring rect {
+  fill: none;
+  stroke: var(--intro-cream);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: var(--intro-progress, 0) 1;
+  transition: stroke-dasharray 0.5s var(--intro-ease);
+}
+
+.intro-see-more-label {
+  position: relative;
+  /* optical centring: the face sits high on its line */
+  translate: 0 0.04em;
+}
+
+.intro-skip {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: max(0.5rem, env(safe-area-inset-top));
+  inset-inline-end: max(0.5rem, env(safe-area-inset-right));
+  min-block-size: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--intro-cream);
+  font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.intro-skip:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* the iris: a full-screen navy wall with lens-shaped holes that open */
+.intro-shutter {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.intro-shutter .iris-wall {
+  fill: var(--intro-navy);
+}
+
+.intro-shutter .iris-glass {
+  fill: var(--intro-night);
+}
+
+.intro-shutter .iris-frame {
+  fill: none;
+  stroke: var(--intro-cream);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- no JavaScript, or the app could not load: a plain readable page ---- */
+
+.boot-fallback {
+  display: none;
+}
+
+.no-js .intro-art .shades {
+  visibility: visible;
+}
+
+.no-js .intro-art .shades-glass,
+.no-js .intro-art .shades-glare {
+  opacity: 1;
+}
+
+.no-js .intro-art .wordmark-letter {
+  fill: var(--intro-cream);
+}
+
+.no-js .intro-line {
+  color: var(--intro-cream);
+}
+
+.no-js .intro-cta {
+  display: none;
+}
+
+.no-js .boot-fallback {
+  display: block;
+  margin-block: 2.5rem 1rem;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.no-js .boot-fallback p {
+  margin: 0;
+}
+
+.no-js .boot-fallback ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem 1.5rem;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.no-js .boot-fallback a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  color: var(--intro-cream);
+  /* preflight inherits text-decoration: put the link cue back */
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+.no-js .boot-fallback a:focus-visible {
+  outline: 3px solid var(--intro-cream);
+  outline-offset: 4px;
+  border-radius: 2px;
+}

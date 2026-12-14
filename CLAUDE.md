@@ -11,6 +11,7 @@
 
 - Ahmed reviews and commits. **Never run `git commit`, `git push`, or anything that rewrites git history.**
 - Stop every dev server, preview or watcher you start before you finish.
+- After stopping, run `netstat -ano | findstr LISTENING` and make sure no Vite dev/preview process you started is still listening (ports 4173–4199 and 5173–5199). If one is, kill it with `taskkill /PID <pid> /F` and say so in the report.
 - This machine is Windows: use PowerShell-compatible commands.
 - Before finishing any task: `npm run build` and `npm run lint` pass; open the page with Playwright MCP at 360, 390, 768 and 1440 px wide, scroll through what you changed, read the console, fix what you find.
 - Final message: first line `FINISHED`, then a report (what you built, files changed, decisions and why, what you could not do, problems you noticed anywhere, perf numbers you measured), then **one** suggested commit message in Conventional Commits format.
@@ -81,7 +82,7 @@ Where they go:
 
 ## 8. Page storyboard (in order)
 
-0. **intro — "the lens"**: navy screen, two sunglasses lenses draw in, the logo writes inside a lens, "ready to see what others miss?", a big "see more" button. That tap asks iOS motion permission, starts sound if chosen, and irises the lens open into the hero. Real loading progress.
+0. **intro — "the lens"**: navy screen; the shades draw out from the bridge, the wordmark writes across the lenses ("see" left lens, "m" on the bridge, "ore" right lens), "ready to see what others miss?" lights up word by word, a glint runs across the lenses. The "see more" pill's outline shows the real loading progress; its tap asks iOS motion permission, starts sound if chosen, and irises the lenses open into the hero.
 1. **hero**: the GOAT in 3D on cream. Head follows the pointer (desktop) or phone tilt (mobile, drag fallback). The lens shows a hidden "seemore view" of the scene. On scroll the camera orbits and he raises his cup.
 2. **the pour**: the camera dives into the clear seemore cup; scroll drives ice → milk → espresso swirling into an iced spanish latte. Shader, not video. Scrolling back un-pours.
 3. **story — "see what others miss"**: only real facts (name, Mansoura, brand lines, hours). The goat lowers his shades a little.
@@ -101,7 +102,7 @@ Across the page: lens cursor on desktop, finger lens ~60 px above the finger on 
 ## 10. Performance and accessibility budgets
 
 - First paint needs no JavaScript: a static boot screen in `index.html` (inline critical CSS, inline SVG wordmark, the intro line) that matches the intro's first frame. React takes it over without a visible jump. Built together with the intro scene.
-- LCP ≤ 2.5 s on mobile 4G: the first paint is a still poster `<img>` with high fetch priority; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
+- LCP ≤ 2.5 s on mobile 4G: the static boot screen is the first paint; the hero poster `<img>` (high fetch priority) is the hero's first frame; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
 - One WebGL canvas for the whole page (drei `View` per section). Stop rendering when off-screen. DPR cap: 1.5 on phones, 2 on desktop.
 - Initial JS ≤ 200 KB gzipped before the 3D chunk. GLB ≤ 1.5 MB. Product images ≤ 60 KB each (WebP or AVIF, sized to their slot).
 - Product cut-outs are only ~425–555 px wide. Never display one wider than ~260 CSS px, so 2× screens stay sharp. Big hero moments use 3D, shaders, type or the goat — never an upscaled photo.
