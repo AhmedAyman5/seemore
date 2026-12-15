@@ -3,7 +3,9 @@
 //
 // - Product cut-outs: trim the empty transparent space, then 480 and 960 wide,
 //   AVIF (q55) + WebP (q75), transparency kept → public/assets/products/
-// - Goat figurine photo → public/assets/brand/ (temporary hero poster)
+// - Hero posters: the Blender renders of the hero's first frame
+//   (scripts/blender/render_hero_poster.py → source-assets/posters/*.png),
+//   AVIF + WebP at the widths below, transparency kept → public/assets/posters/
 // - Writes src/data/image-manifest.ts with the real widths/heights of every file,
 //   so <ProductImage> can emit honest srcset descriptors and width/height.
 //
@@ -24,6 +26,13 @@ const MANIFEST = path.join(ROOT, "src", "data", "image-manifest.ts");
 const TARGET_WIDTHS = [480, 960];
 const BUDGET = { product480: 60 * 1024, poster: 150 * 1024 };
 
+/**
+ * Hero poster widths per layout (src/data/hero-poster.ts). The goat box is
+ * ~330 CSS px wide on a 360 px phone (×3 DPR ≈ 1000 px) and ~780 CSS px on a
+ * 1440 px laptop (×2 ≈ 1560 px); the renders are 1440 px tall.
+ */
+const POSTER_WIDTHS = { "hero-goat-stack": [480, 720, 1080], "hero-goat-split": [720, 1080, 1440] };
+
 /** widths we can produce honestly from a source this wide */
 function widthsFor(sourceWidth) {
   // the smallest width is always produced (slight upscale allowed) so every
@@ -37,11 +46,11 @@ function widthsFor(sourceWidth) {
   return out;
 }
 
-async function encode(pipeline, base) {
+async function encode(pipeline, base, quality = { avif: 55, webp: 75 }) {
   const avif = `${base}.avif`;
   const webp = `${base}.webp`;
-  await pipeline.clone().avif({ quality: 55, effort: 6 }).toFile(avif);
-  await pipeline.clone().webp({ quality: 75, alphaQuality: 90, effort: 6 }).toFile(webp);
+  await pipeline.clone().avif({ quality: quality.avif, effort: 6 }).toFile(avif);
+  await pipeline.clone().webp({ quality: quality.webp, alphaQuality: 90, effort: 6 }).toFile(webp);
   return { avif: (await stat(avif)).size, webp: (await stat(webp)).size };
 }
 
@@ -61,18 +70,30 @@ async function buildSet({ input, outDir, slug, trim }) {
   return { slug, sourceWidth: meta.width, sourceHeight: meta.height, files };
 }
 
+/** a render: exact widths (never above the source), 8-bit sRGB with its alpha */
+async function buildPoster({ input, outDir, slug, widths }) {
+  const source = await sharp(input).toColourspace("srgb").png().toBuffer();
+  const meta = await sharp(source).metadata();
+  const files = [];
+  for (const width of widths.filter((w) => w <= meta.width)) {
+    const height = Math.round((meta.height * width) / meta.width);
+    const pipeline = sharp(source).resize({ width, kernel: "lanczos3" });
+    const sizes = await encode(pipeline, path.join(outDir, `${slug}-${width}`), { avif: 50, webp: 72 });
+    files.push({ width, height, ...sizes });
+  }
+  return { slug, sourceWidth: meta.width, sourceHeight: meta.height, files };
+}
+
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
 
 async function main() {
   const productsOut = path.join(OUT, "products");
-  const brandOut = path.join(OUT, "brand");
+  const postersOut = path.join(OUT, "posters");
   // regenerate from scratch so stale widths never linger
   await rm(productsOut, { recursive: true, force: true });
+  await rm(postersOut, { recursive: true, force: true });
   await mkdir(productsOut, { recursive: true });
-  await mkdir(brandOut, { recursive: true });
-  for (const f of await readdir(brandOut)) {
-    if (f.startsWith("goat-figurine-")) await rm(path.join(brandOut, f));
-  }
+  await mkdir(postersOut, { recursive: true });
 
   const productFiles = (await readdir(path.join(SRC, "products")))
     .filter((f) => f.endsWith(".png"))
@@ -90,19 +111,18 @@ async function main() {
     );
   }
 
-  const poster = await buildSet({
-    input: path.join(SRC, "brand", "goat-figurine.png"),
-    outDir: brandOut,
-    slug: "goat-figurine",
-    trim: false,
-  });
+  const posters = [];
+  for (const [slug, widths] of Object.entries(POSTER_WIDTHS)) {
+    const input = path.join(SRC, "posters", `${slug}.png`);
+    posters.push(await buildPoster({ input, outDir: postersOut, slug, widths }));
+  }
 
   // ---- size table ----------------------------------------------------------
   const rows = [];
   let over = 0;
-  for (const set of [...products, poster]) {
+  for (const set of [...products, ...posters]) {
     for (const f of set.files) {
-      const isPoster = set === poster;
+      const isPoster = posters.includes(set);
       const budget = isPoster ? BUDGET.poster : f.width === 480 ? BUDGET.product480 : null;
       const worst = Math.max(f.avif, f.webp);
       const ok = budget == null ? "—" : worst <= budget ? "ok" : "OVER";
@@ -134,7 +154,7 @@ ${products.map(entry).join("\n")}
 export type ProductImageSlug = keyof typeof productImages;
 
 export const posterImages = {
-${entry(poster)}
+${posters.map(entry).join("\n")}
 } as const satisfies Record<string, readonly ImageVariant[]>;
 `;
   await writeFile(MANIFEST, ts);

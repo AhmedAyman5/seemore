@@ -2,23 +2,26 @@ import { useSyncExternalStore } from "react";
 
 // Real loading progress for the intro (CLAUDE.md §8, scene 0).
 //
-// It tracks what the hero needs before the lens may open onto it. Today: the
-// fonts and the hero poster image (registered in boot-tasks.ts). The 3D stage
-// plugs in later with the same API, e.g. from drei's useProgress:
+// It tracks what the hero's first frame needs before the lens may open onto
+// it: the fonts and the hero poster (critical, registered in boot-tasks.ts).
+// Background work registers too, as non-critical — e.g. the 3D stage
+// (src/three/stage.tsx) — so it can be reported and debugged, but it never
+// holds the ring or the iris: the poster covers until the 3D crossfades in.
 //
 //   const task = bootProgress.add("hero-3d", { weight: 6, critical: false });
-//   task.report(progress / 100); // 0 → 1
+//   task.report(fraction); // 0 → 1
 //   task.done();
 //
-// progress = finished share of all task weights (0 → 1).
-// ready    = every *critical* task is done.
+// progress   = finished share of the *critical* task weights (0 → 1): the ring.
+// ready      = every *critical* task is done.
+// background = finished share of the non-critical weights (reporting only).
 // Nothing is faked: work that finished before anyone looked simply counts as
 // done, so a warm cache shows no waiting at all.
 
 export type BootTaskOptions = {
   /** relative size of the work; default 1 */
   weight?: number;
-  /** must finish before the hero is revealed; default true */
+  /** part of the hero's first frame: counts for the ring and must finish before the iris; default true */
   critical?: boolean;
 };
 
@@ -28,26 +31,28 @@ export type BootTask = {
   done(): void;
 };
 
-export type BootSnapshot = { readonly progress: number; readonly ready: boolean };
+export type BootSnapshot = { readonly progress: number; readonly ready: boolean; readonly background: number };
 
 type TaskState = { weight: number; critical: boolean; fraction: number };
 
 const tasks = new Map<string, TaskState>();
 const listeners = new Set<() => void>();
-let snapshot: BootSnapshot = { progress: 1, ready: true };
+let snapshot: BootSnapshot = { progress: 1, ready: true, background: 1 };
 
 function recompute() {
-  let total = 0;
-  let loaded = 0;
+  const sums = { critical: [0, 0], background: [0, 0] };
   let ready = true;
   for (const task of tasks.values()) {
-    total += task.weight;
-    loaded += task.weight * task.fraction;
+    const sum = task.critical ? sums.critical : sums.background;
+    sum[0] += task.weight;
+    sum[1] += task.weight * task.fraction;
     if (task.critical && task.fraction < 1) ready = false;
   }
-  const progress = total === 0 ? 1 : loaded / total;
-  if (progress === snapshot.progress && ready === snapshot.ready) return;
-  snapshot = { progress, ready };
+  const share = ([total, loaded]: number[]) => (total === 0 ? 1 : loaded / total);
+  const progress = share(sums.critical);
+  const background = share(sums.background);
+  if (progress === snapshot.progress && ready === snapshot.ready && background === snapshot.background) return;
+  snapshot = { progress, ready, background };
   for (const listener of listeners) listener();
 }
 

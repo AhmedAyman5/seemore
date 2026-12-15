@@ -61,12 +61,15 @@ gsap.ticker.lagSmoothing(0);
 
 ## 5. The 3D stage
 
-- **One `<Canvas>` for the whole page**, fixed behind the DOM, with drei `<View>` per section (`<View.Port />` inside the Canvas). Never a second Canvas.
-- The 3D code is a lazy chunk (`React.lazy` + `Suspense`), loaded after the intro starts. The hero's first paint is a poster `<img>` rendered from the same camera, so the swap does not jump.
-- `dpr`: `[1, 1.5]` on phones, `[1, 2]` on desktop. Pause rendering when the tab is hidden.
-- Quality tier at start with `detect-gpu` (`getGPUTier`) — self-host its benchmark files under `public/` via `benchmarksURL` so it does not call a third-party CDN. Then drei `PerformanceMonitor` steps down at runtime if FPS drops.
+- **One transparent canvas for the whole page** (`src/three/stage.tsx`), fixed behind the DOM, with a drei `<View>` per section (`<View.Port />` inside it). Never a second canvas. It is transparent: the cream/navy behind the 3D is the page's own, so posters, page and 3D match to the pixel.
+- The canvas is our own `StageRoot` (`src/three/stage-root.tsx`, R3F `createRoot`), not R3F's `<Canvas>`, which registers the whole THREE namespace and keeps all of three in the bundle. A new three element used in JSX (in our code or inside a drei piece) must be added to its `extend({ ... })` list.
+- The 3D code is a lazy chunk (`React.lazy` + `Suspense`), loaded after the intro starts. Beside it, the small prepare chunk (`src/three/prepare.ts`) runs detect-gpu and starts the tier's GLB download at once, so model and code download in parallel. The hero's first paint is a poster `<img>` rendered from the same camera, so the swap does not jump.
+- Quality tier at start with `detect-gpu` (`getGPUTier`) — its benchmark files are self-hosted (`scripts/vite-plugin-gpu-benchmarks.ts`, `benchmarksURL`), never a third-party CDN. The tier decides the DPR cap (`[1, 1.5]` max on phones, `[1, 2]` on desktop), the GLB (desktop or mobile) and whether the finish shader (vignette + grain, our own `src/three/finish.tsx`, not an EffectComposer) is on. Then drei `PerformanceMonitor` steps down at runtime if FPS drops.
+- Render only while a View is on screen and the tab is visible (`frameloop` "demand" otherwise).
+- Testing: `?quality=low|mid|high` forces a tier (dev and production builds).
+- Scroll scenes use a CSS `position: sticky` stage inside a tall section (`svh` units), with ScrollTrigger only writing progress into `scrollState` (`src/lib/scroll-state.ts`) — no GSAP pin, unless a scene really needs one (then say why).
 
-| Tier      | DPR max | Post-processing                                                | Textures | Glass / transmission       | Hero lens                                            |
+| Tier      | DPR max | Finish (our shader; CA will need the scene texture)            | Textures | Glass / transmission       | Hero lens                                            |
 | --------- | ------- | -------------------------------------------------------------- | -------- | -------------------------- | ---------------------------------------------------- |
 | low (0–1) | 1       | none                                                           | 1K       | cheap fake glass           | 2D CSS mask over a pre-rendered "seemore view" image |
 | mid (2)   | 1.5     | vignette + grain                                               | 1K–2K    | cheap fake glass           | WebGL mask                                           |
@@ -99,7 +102,10 @@ Tiers only change quality. They never remove the story, the lens, the goat, the 
 
 ## 9. Scene notes
 
-- **Intro:** GSAP timeline — lenses draw (DrawSVG), logo writes inside a lens, line reveals, "see more" button. Its tap: tilt permission, sound if chosen, iris-open into the hero (MorphSVG or a clip-path circle). Loading progress is real (`useProgress`).
+- **Intro:** GSAP timeline — lenses draw (DrawSVG), logo writes inside a lens, line reveals, "see more" button. Its tap: tilt permission, sound if chosen, iris-open into the hero (MorphSVG or a clip-path circle).
+  - The ring's progress is real (`src/lib/boot-progress.ts`) and tracks only the hero's **first frame**: fonts + the hero poster (critical tasks). Never the 3D: it registers as a non-critical task (reported, for debugging) and keeps loading behind the opened hero, then crossfades in over the matching poster when it is live — also when the visitor is already scrolling (the 3D wakes on the poster's pose and eases to the scroll position).
+  - A tap opens the iris at once onto the poster (it waits only for fonts + poster, capped at 3 s).
+  - No skip button: "see more" is the only visible way in, and the place iOS motion permission is asked. Esc is a hidden keyboard shortcut to the end state. Focus starts on the dialog, moves onto "see more" as soon as it is visible, and goes to the hero `h1` after the iris.
 - **The pour:** shader uniforms `uFill`, `uMilk`, `uEspresso`, `uSwirl` driven from `scrollState.pour`. Order: ice → milk → espresso swirling down. Scrolling back reverses it. Ice is a few instanced shapes; transmission only on the high tier.
 - **Day → night:** one ScrollTrigger over the whole page scrubs the CSS variable `--sky` from cream to navy. Text colors switch at thresholds so contrast stays AA.
 - **Sound (Howler):** off by default; loads only after the toggle is turned on; short sprites (ambience, espresso, ice clink, goat). Remember the choice in `localStorage` inside `try/catch`.

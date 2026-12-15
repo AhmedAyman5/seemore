@@ -5,7 +5,7 @@
 //                                 GSAP plugin chunks (build only: hashed names)
 //   <!-- boot:critical-css -->  → <style> with src/critical.css, its fonts
 //                                 inlined as data URIs
-//   <!-- boot:hero-poster -->   → <link rel="preload"> for the hero poster
+//   <!-- boot:hero-poster -->   → <link rel="preload"> for the hero poster (one per layout)
 //   <!-- boot:screen -->        → the boot screen markup (the intro's first frame)
 //
 // The markup comes from src/components/sections/intro-stage.ts — the same
@@ -16,7 +16,7 @@ import path from "node:path";
 import type { IndexHtmlTransformContext, Plugin } from "vite";
 
 import { bootScreenHtml } from "../src/components/sections/intro-stage.ts";
-import { heroPoster } from "../src/data/hero-poster.ts";
+import { HERO_SPLIT_MEDIA, heroPoster, posterSrcSet, type HeroPosterArt } from "../src/data/hero-poster.ts";
 
 const MARKERS = {
   modulepreload: "<!-- boot:modulepreload -->",
@@ -66,15 +66,19 @@ function inlineFonts(css: string, publicDir: string): string {
   });
 }
 
-/** preload the AVIF candidates with the <picture>'s own sizes, so the browser picks the same file */
-function posterPreloadTag(): string {
-  const srcset = heroPoster.variants
-    .map((v) => `${heroPoster.dir}/${heroPoster.name}-${v.width}.avif ${v.width}w`)
-    .join(", ");
-  return (
-    `<link rel="preload" as="image" type="image/avif" fetchpriority="high"` +
-    ` imagesrcset="${srcset}" imagesizes="${heroPoster.sizes}" />`
-  );
+/**
+ * Preload the AVIF candidates of each art-directed poster, with the
+ * <picture>'s own media and sizes, so the browser fetches the one file it will
+ * render (and only that one: the media queries exclude each other).
+ * Low priority: the poster stays hidden until the iris (it is neither the
+ * first paint nor the LCP), so it must not compete with the main JS; it is
+ * still early enough to be decoded long before the iris opens.
+ */
+function posterPreloadTags(): string {
+  const tag = (art: HeroPosterArt, media: string) =>
+    `<link rel="preload" as="image" type="image/avif" fetchpriority="low" media="${media}"` +
+    ` imagesrcset="${posterSrcSet(art, "avif")}" imagesizes="${art.sizes}" />`;
+  return tag(heroPoster.split, HERO_SPLIT_MEDIA) + tag(heroPoster.stack, `not all and ${HERO_SPLIT_MEDIA}`);
 }
 
 export function bootScreen(): Plugin {
@@ -110,7 +114,7 @@ export function bootScreen(): Plugin {
         return html
           .replace(MARKERS.modulepreload, () => modulepreloadTags(ctx, base))
           .replace(MARKERS.css, () => `<style>${css}</style>`)
-          .replace(MARKERS.poster, () => posterPreloadTag())
+          .replace(MARKERS.poster, () => posterPreloadTags())
           .replace(MARKERS.screen, () => bootScreenHtml());
       },
     },

@@ -1212,17 +1212,17 @@ def assemble():
     rock = make_empty("rock", W(-0.36, -0.13, 0.0), root)
     body = make_empty("body", BODY_PIVOT, root)
     head = make_empty("head", HEAD_PIVOT, body)
-    head["pivot"] = "neck (top of the collar). Rest = rotation 0. Yaw ±35°, pitch ±15° tested."
+    head["note"] = "neck (top of the collar). Rest = rotation 0. Yaw ±35°, pitch ±15° tested."
     head["rest_face_yaw_deg"] = math.degrees(HEAD_REST_YAW)
     shades = make_empty("shades", head_to_world(SHADES_BRIDGE), head)
-    shades["pivot"] = "bridge of the shades"
+    shades["note"] = "bridge of the shades"
     eyes = make_empty("eyes", head_to_world((EYE_CENTERS[0] + EYE_CENTERS[1]) / 2), head)
     arm = make_empty("arm_front_right", ARM_PIVOT, body)
-    arm["pivot"] = "front-right shoulder"
+    arm["note"] = "front-right shoulder"
     cup = make_empty("cup", CUP_GRIP, arm)
-    cup["pivot"] = "grip, inside the hoof"
+    cup["note"] = "grip, inside the hoof"
     tail = make_empty("tail", TAIL_PIVOT, body)
-    tail["pivot"] = "tail root"
+    tail["note"] = "tail root"
 
     builders = [(base, build_base), (rock, build_rock), (body, build_body), (head, build_head),
                 (shades, build_shades), (eyes, build_eyes), (arm, build_arm), (cup, build_cup), (tail, build_tail)]

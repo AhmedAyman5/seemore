@@ -261,3 +261,166 @@
   font-variant-numeric: lining-nums;
   white-space: nowrap;
 }
+
+/* ----------------------------------------------------------------------------
+   the 3D stage (src/three/stage.tsx): one canvas for the whole page, fixed
+   behind the DOM. Transparent — the cream is the page's own. 100lvh, so the
+   mobile URL bar never resizes it; drei <View>s draw into their own boxes.
+   -------------------------------------------------------------------------- */
+
+.stage-canvas {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 100lvh;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.stage-view {
+  position: absolute;
+  inset: 0;
+}
+
+/* ----------------------------------------------------------------------------
+   1 · hero (src/components/sections/hero.tsx)
+
+   stack  phones and portrait tablets: wordmark / goat / line, centred
+   split  wide screens: wordmark and line at the start, the goat at the end
+   The goat box keeps the poster's aspect (stage-rig.json → framings) and is
+   sized with container units, so it is as big as its cell allows.
+   -------------------------------------------------------------------------- */
+
+@layer components {
+  .hero {
+    position: relative;
+    /* the stage sticks for ~1.5 screens of scroll */
+    height: 250svh;
+    /* horizontal drags turn his head (touch); vertical swipes scroll */
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .hero-stage {
+    position: sticky;
+    inset-block-start: 0;
+    height: 100svh;
+    overflow: clip;
+  }
+
+  .hero-view {
+    position: absolute;
+    inset: 0;
+  }
+
+  .hero-layout {
+    position: relative;
+    display: grid;
+    height: 100%;
+    grid-template-areas: "title" "goat" "line";
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    justify-items: center;
+    row-gap: 0.75rem;
+    padding-block: max(1.5rem, env(safe-area-inset-top)) max(1.75rem, env(safe-area-inset-bottom));
+    padding-inline: 1rem;
+    color: var(--color-navy);
+  }
+
+  .hero-title {
+    grid-area: title;
+    width: clamp(14rem, 50vw, 24rem);
+  }
+
+  .hero-wordmark {
+    width: 100%;
+  }
+
+  /* full-bleed on phones: the goat box may use the whole width */
+  .hero-goat-cell {
+    grid-area: goat;
+    display: grid;
+    place-items: center;
+    width: calc(100% + 2rem);
+    min-height: 0;
+    margin-inline: -1rem;
+    container-type: size;
+  }
+
+  .hero-goat {
+    width: min(100cqw, 100cqh * 0.8);
+    aspect-ratio: 4 / 5;
+  }
+
+  .hero-goat picture,
+  .hero-poster {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* hidden behind the intro (not an LCP candidate there); shown when the lens
+     opens; faded out under the live 3D (opacity, so its alt stays readable) */
+  .hero-poster {
+    visibility: hidden;
+    transition: opacity 0.6s var(--ease-scene);
+  }
+
+  .hero-revealed .hero-poster,
+  .no-js .hero-poster {
+    visibility: visible;
+  }
+
+  .hero[data-stage="live"] .hero-poster {
+    opacity: 0;
+  }
+
+  .hero-line {
+    grid-area: line;
+    font-family: var(--font-display);
+    font-size: clamp(1.5rem, 7.2vw, 2.25rem);
+    line-height: 1;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  @media (min-width: 48rem) and (min-aspect-ratio: 1/1) {
+    .hero {
+      height: 280svh;
+    }
+
+    .hero-layout {
+      grid-template-areas: ". goat" "title goat" "line goat" ". goat";
+      grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+      grid-template-rows: 1fr auto auto 1fr;
+      justify-items: start;
+      column-gap: clamp(1rem, 3vw, 3rem);
+      row-gap: clamp(1.25rem, 2.5vw, 2rem);
+      padding-block: clamp(1rem, 4svh, 2.5rem);
+      padding-inline: clamp(2rem, 7vw, 8rem) clamp(1rem, 3vw, 3rem);
+    }
+
+    .hero-title {
+      width: min(100%, 36rem);
+    }
+
+    .hero-goat-cell {
+      width: 100%;
+      margin-inline: 0;
+    }
+
+    .hero-goat {
+      width: min(100cqw, 100cqh);
+      aspect-ratio: 1;
+    }
+
+    .hero-line {
+      font-size: clamp(1.75rem, 2.7vw, 3rem);
+      text-align: start;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero {
+      height: auto;
+    }
+  }
+}

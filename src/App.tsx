@@ -9,8 +9,10 @@ import { Pour } from "@/components/sections/pour";
 import { Signature } from "@/components/sections/signature";
 import { Story } from "@/components/sections/story";
 import { Visit } from "@/components/sections/visit";
+import { StageHost } from "@/components/stage-host";
 import { ScrollTrigger } from "@/lib/gsap";
 import { SmoothScroll } from "@/lib/smooth-scroll";
+import { requestStage, revealHero } from "@/lib/stage";
 
 export default function App() {
   return (
@@ -31,6 +33,9 @@ function Page() {
   // users expect — the hero's heading
   useEffect(() => {
     if (introOpen) return;
+    // the intro does both on its way out; these are no-ops then, and a safety net if it could not
+    requestStage();
+    revealHero();
     ScrollTrigger.refresh();
     const target =
       document.querySelector<HTMLElement>("main h1[tabindex]") ?? document.querySelector<HTMLElement>("main");
@@ -39,6 +44,8 @@ function Page() {
 
   return (
     <>
+      {/* the page's one WebGL canvas, fixed behind everything; a lazy chunk */}
+      <StageHost />
       {introOpen ? <Intro onClose={closeIntro} /> : null}
       {/* while the intro is open the page behind it is out of reach: no focus, not in the a11y tree */}
       <div inert={introOpen}>

@@ -1,0 +1,45 @@
+{
+  "$comment": "The hero's first frame, shared by the WebGL stage (src/three) and the Blender poster render (scripts/blender/render_hero_poster.py), so the poster and the first 3D frame match. Units: scene units, three.js axes (Y up, the base's logo panel faces +Z, the goat faces -X). Angles in degrees. Camera position = target + distance * (-sin(az) cos(el), sin(el), cos(az) cos(el)). Each framing's fov is the vertical field of view of the framing BOX (CSS: .hero-goat), not of the whole screen; aspect = box width / height (keep in sync with the CSS aspect-ratio).",
+  "toneMapping": "neutral",
+  "exposure": 1.5,
+  "camera": { "near": 0.05, "far": 60 },
+  "framings": {
+    "stack": {
+      "aspect": 0.8,
+      "fov": 26,
+      "target": [-0.02, 1.0, 0.02],
+      "azimuth": 24,
+      "elevation": 7,
+      "distance": 5.35
+    },
+    "split": {
+      "aspect": 1,
+      "fov": 26,
+      "target": [-0.02, 1.0, 0.02],
+      "azimuth": 24,
+      "elevation": 7,
+      "distance": 5.45
+    }
+  },
+  "environment": {
+    "$comment": "light cards (like drei <Lightformer>) baked once by stage-lights.tsx into a prefiltered environment map seen from the origin; the poster script puts the same cards far out as emissive panels around the same sky colour. background = the colour of the empty sky around the cards: a warm grey that keeps the shadow sides soft.",
+    "background": "#5b544b",
+    "intensity": 1,
+    "cards": [
+      { "name": "key", "form": "rect", "position": [-4.5, 5, 5], "scale": [5, 4], "color": "#fff4e6", "intensity": 5.5 },
+      { "name": "fill", "form": "rect", "position": [6, 1.5, 4], "scale": [6, 4], "color": "#fcf9f2", "intensity": 2.2 },
+      { "name": "rim", "form": "rect", "position": [3.5, 4, -6], "scale": [2, 7], "color": "#ffffff", "intensity": 4 },
+      { "name": "top", "form": "circle", "position": [0, 8, 0], "scale": [5, 5], "color": "#ffffff", "intensity": 3 },
+      { "name": "glint", "form": "rect", "position": [-1, 2.2, 7], "scale": [9, 0.45], "color": "#ffffff", "intensity": 6 }
+    ]
+  },
+  "contactShadow": {
+    "$comment": "drei <ContactShadows>, baked once (the base never moves). The poster gets its shadow from a Cycles shadow catcher lit by the same world.",
+    "position": [0, 0.002, 0],
+    "scale": 4.4,
+    "far": 0.9,
+    "blur": 2.6,
+    "opacity": 0.42,
+    "color": "#0b1e38"
+  }
+}

@@ -73,7 +73,8 @@ npx @gltf-transform/cli optimize goat.glb public/assets/models/goat-mobile.glb -
 ```
 
 - Budget: ≤ 1.5 MB per GLB.
-- Load with drei `useGLTF` (meshopt decoder enabled). The quality tier picks the desktop or mobile file.
+- Load with three's `GLTFLoader` + three's bundled meshopt decoder, through `ModelLoader` (`src/three/model-loader.ts`) — not drei `useGLTF`, which sets up a Draco decoder from a CDN. `ModelLoader` reuses the bytes the prepare chunk already started downloading (`src/three/model-preload.ts`), so a GLB is downloaded once. The quality tier picks the desktop or mobile file.
+- Never use `pivot` as a key in glTF extras (Blender custom properties): three's GLTFLoader reads `extras.pivot` as a real pivot and the node's transform turns into NaN (the part disappears). Use `note` for descriptive text.
 - Keep the goat split into named parts so they can move on their own: body, head (neck bone), shades, cup, rock, base.
 - Check current flags with `npx @gltf-transform/cli optimize --help` before running.
 

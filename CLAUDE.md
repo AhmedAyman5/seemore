@@ -33,7 +33,8 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 ## 4. Stack
 
 - Installed: Vite 8, React, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), shadcn/ui (Radix UI primitives, Nova preset, Lucide icons), alias `@/` → `src/`.
-- Planned (install when a task first needs them): `gsap` + `@gsap/react` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`, `sharp`.
+- Planned (install when a task first needs them): `gsap` + `@gsap/react` (ScrollTrigger, SplitText, DrawSVG, MorphSVG, Flip), `lenis`, `three`, `@react-three/fiber`, `@react-three/drei`, `motion`, `animejs` (v4), `howler`, `detect-gpu`. Dev only: `r3f-perf`, `@gltf-transform/cli`, `sharp`.
+- 3D finish: the vignette + grain on mid/high tiers is our own full-screen shader (`src/three/finish.tsx`) drawn last in the transparent canvas — not an EffectComposer (which would render the scene twice and could only darken the goat, never the page's cream around him).
 - GSAP: only `gsap`, `ScrollTrigger` and `useGSAP` load globally. Every other plugin (SplitText, DrawSVG, MorphSVG, Flip) is loaded with the helper in `src/lib/gsap.ts` inside the chunk of the section that uses it.
 - React Bits and 21st.dev pieces are allowed as starting points, but restyle them until they look like seemore, not the demo.
 - You may add another library, effect or asset if it clearly adds to the wow, when: its license allows commercial client work (check it), it is lazy-loaded if heavy, it stays inside the budgets in section 10, and you add a row to `CREDITS.md` (name, source, author, license, why).
@@ -102,7 +103,7 @@ Across the page: lens cursor on desktop, finger lens ~60 px above the finger on 
 ## 10. Performance and accessibility budgets
 
 - First paint needs no JavaScript: a static boot screen in `index.html` (inline critical CSS, inline SVG wordmark, the intro line) that matches the intro's first frame. React takes it over without a visible jump. Built together with the intro scene.
-- LCP ≤ 2.5 s on mobile 4G: the static boot screen is the first paint; the hero poster `<img>` (high fetch priority) is the hero's first frame; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
+- LCP ≤ 2.5 s on mobile 4G: the static boot screen is the first paint; the hero poster `<img>` is the hero's first frame — loaded early but not at high priority, because it stays hidden until the iris; the 3D loads as a lazy chunk after the intro starts. Nothing below the fold loads early.
 - One WebGL canvas for the whole page (drei `View` per section). Stop rendering when off-screen. DPR cap: 1.5 on phones, 2 on desktop.
 - Initial JS ≤ 200 KB gzipped before the 3D chunk. GLB ≤ 1.5 MB. Product images ≤ 60 KB each (WebP or AVIF, sized to their slot).
 - Product cut-outs are only ~425–555 px wide. Never display one wider than ~260 CSS px, so 2× screens stay sharp. Big hero moments use 3D, shaders, type or the goat — never an upscaled photo.

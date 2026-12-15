@@ -320,8 +320,7 @@ html.intro-lock body {
   scale: 0.97;
 }
 
-.intro-see-more:focus-visible,
-.intro-skip:focus-visible {
+.intro-see-more:focus-visible {
   outline: 3px solid var(--intro-cream);
   outline-offset: 4px;
 }
@@ -362,33 +361,6 @@ html.intro-lock body {
   position: relative;
   /* optical centring: the face sits high on its line */
   translate: 0 0.04em;
-}
-
-.intro-skip {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: max(0.5rem, env(safe-area-inset-top));
-  inset-inline-end: max(0.5rem, env(safe-area-inset-right));
-  min-block-size: 2.75rem;
-  padding: 0 1rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--intro-cream);
-  font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.3em;
-  cursor: pointer;
-  visibility: hidden;
-  opacity: 0;
-}
-
-.intro-skip:hover {
-  text-decoration-thickness: 2px;
 }
 
 /* the iris: a full-screen navy wall with lens-shaped holes that open */

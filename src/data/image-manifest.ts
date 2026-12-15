@@ -26,5 +26,6 @@ export const productImages = {
 export type ProductImageSlug = keyof typeof productImages;
 
 export const posterImages = {
-  "goat-figurine": [{ width: 480, height: 454 }, { width: 617, height: 583 }],
+  "hero-goat-stack": [{ width: 480, height: 600 }, { width: 720, height: 900 }, { width: 1080, height: 1350 }],
+  "hero-goat-split": [{ width: 720, height: 720 }, { width: 1080, height: 1080 }, { width: 1440, height: 1440 }],
 } as const satisfies Record<string, readonly ImageVariant[]>;

@@ -8,6 +8,7 @@ import { gsap, loadGsapPlugin, useGSAP } from "@/lib/gsap";
 import { useLenis } from "@/lib/lenis-context";
 import { ease, media } from "@/lib/motion-tokens";
 import { startSoundIfChosen } from "@/lib/sound";
+import { requestStage, revealHero } from "@/lib/stage";
 import { GLINT_TRAVEL, INTRO_VIEWBOX, introArtInner } from "./intro-stage";
 
 type SplitTextStatic = typeof import("gsap/SplitText").SplitText;
@@ -15,7 +16,8 @@ type SplitTextStatic = typeof import("gsap/SplitText").SplitText;
 /** "full": shades draw, wordmark writes, iris. "calm": reduced motion (or the plugins failed) → crossfades */
 type Mode = { kind: "full"; SplitText: SplitTextStatic } | { kind: "calm" };
 
-type ExitHow = "iris" | "skip";
+/** "iris": the "see more" tap · "jump": the hidden Esc shortcut straight to the end state */
+type ExitHow = "iris" | "jump";
 
 const ART_MARKUP = { __html: introArtInner("intro") };
 const CREAM = "#fcf9f2";
@@ -42,7 +44,9 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * The tap: iOS motion permission → sound hook → the lenses open like an
  * aperture onto the hero (MorphSVG) → onClose(). The page then unlocks
  * scrolling, refreshes ScrollTrigger and focuses the hero heading (App).
- * Skip / Esc jump straight to the end. Reduced motion: calm crossfades.
+ * There is no visible skip: "see more" is the only way in (and where iOS is asked
+ * for motion permission). Esc is a hidden keyboard shortcut straight to the end
+ * state. Reduced motion: calm crossfades.
  */
 export function Intro({ onClose }: { onClose: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -103,33 +107,39 @@ export function Intro({ onClose }: { onClose: () => void }) {
       if (mode.kind === "full") continueBootGlint(root);
       // React's first frame now matches the boot screen exactly: hand over
       takeOverBootScreen(root);
+      // the intro has started: the 3D stage may load now, as its own chunk (CLAUDE.md §10)
+      requestStage();
 
       const idle = mode.kind === "full" ? gsap.timeline({ delay: 7, repeat: -1, repeatDelay: 6 }).add(glint(root)) : null;
       const stopFollowing = mode.kind === "full" ? followPointer(root) : () => {};
 
-      // "waiting": "see more" was tapped and the hero's assets are still coming;
-      // skip / Esc still win during that wait
+      // "waiting": "see more" was tapped and the hero's first frame (fonts +
+      // poster) is still coming; Esc still wins during that wait
       let phase: "open" | "waiting" | "leaving" = "open";
       const exit = contextSafe((how: ExitHow) => {
         if (phase === "leaving" || (how === "iris" && phase === "waiting")) return;
         idle?.kill();
         const finish = () => onCloseRef.current();
 
-        if (how === "skip") {
+        if (how === "jump") {
           phase = "leaving";
           intro.kill();
+          revealHero();
           releaseGutter(0, 0.25);
           gsap.to(root, { autoAlpha: 0, duration: 0.25, ease: "power1.out", onComplete: finish });
           return;
         }
 
-        // the hero must have what it needs (fonts + poster): no fake wait, never more than 3 s
+        // the hero's first frame must be in (fonts + poster — never the 3D, which
+        // crossfades in over the poster later): no fake wait, never more than 3 s
         phase = "waiting";
         root.querySelector(".intro-see-more")?.setAttribute("aria-busy", "true");
         const open = contextSafe(() => {
           if (phase !== "waiting" || !root.isConnected) return;
           phase = "leaving";
           intro.kill();
+          // the hero is about to be seen: its poster shows, the 3D starts drawing
+          revealHero();
           if (mode.kind === "full") {
             openIris(root).eventCallback("onComplete", finish);
             return;
@@ -145,7 +155,7 @@ export function Intro({ onClose }: { onClose: () => void }) {
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        exit("skip");
+        exit("jump");
       };
       window.addEventListener("keydown", onKeyDown);
 
@@ -205,9 +215,6 @@ export function Intro({ onClose }: { onClose: () => void }) {
           <span className="intro-see-more-label">see more</span>
         </button>
       </div>
-      <button type="button" className="intro-skip" onClick={() => leaveFromGesture("skip")}>
-        skip intro
-      </button>
     </div>
   );
 }
@@ -275,6 +282,19 @@ function takeOverBootScreen(root: HTMLElement) {
   root.focus({ preventScroll: true });
 }
 
+/**
+ * The dialog holds focus from its first frame; "see more" can take it only
+ * once it is visible. Then focus moves onto it (keyboard: Enter opens; screen
+ * readers announce the button) — unless the visitor has already moved focus.
+ * No forced focus ring: pointer visitors see the pill as designed.
+ */
+function focusSeeMore(root: HTMLElement) {
+  const pill = root.querySelector<HTMLButtonElement>(".intro-see-more");
+  const current = document.activeElement;
+  if (!pill || (current && current !== root && current !== document.body)) return;
+  pill.focus({ preventScroll: true, focusVisible: false });
+}
+
 /** seconds the boot screen's CSS glint takes to cross (critical.css: @keyframes boot-glint) */
 const BOOT_GLINT_SWEEP_S = 0.9;
 
@@ -325,7 +345,6 @@ function playFull(root: HTMLElement, SplitText: SplitTextStatic): gsap.core.Time
     gsap
       .timeline({ defaults: { ease: ease.scene } })
       .set(q(".intro-art .shades"), { visibility: "visible" }, 0.001)
-      .to(q(".intro-skip"), { autoAlpha: 1, duration: 0.4, ease: "power1.out" }, 0.3)
       // a · the lenses draw in, out from the bridge
       .set(bridge, { visibility: "inherit" }, 0.001)
       .to(bridge, { drawSVG: "100%", duration: 0.3, ease: "power1.inOut" }, 0.001)
@@ -349,6 +368,7 @@ function playFull(root: HTMLElement, SplitText: SplitTextStatic): gsap.core.Time
         { autoAlpha: 1, y: 0, duration: 0.55, ease: ease.ui },
         1.9,
       )
+      .call(focusSeeMore, [root], 1.91)
       // the show-off moment: light runs across the shades, "ting"
       .add(glint(root), 2.05)
   );
@@ -362,7 +382,8 @@ function playCalm(root: HTMLElement): gsap.core.Timeline {
     .fromTo(q(".intro-art .shades"), { autoAlpha: 0 }, { autoAlpha: 1 }, 0)
     .to(q(".wordmark-letter"), { fill: CREAM }, 0)
     .to(q(".intro-line"), { color: CREAM }, 0.1)
-    .to(q(".intro-see-more, .intro-skip"), { autoAlpha: 1, duration: 0.6 }, 0.4);
+    .to(q(".intro-see-more"), { autoAlpha: 1, duration: 0.6 }, 0.4)
+    .call(focusSeeMore, [root], 0.41);
 }
 
 /** a band of light slides across the lenses, then a small sparkle on the right lens's corner */
@@ -448,7 +469,7 @@ function openIris(root: HTMLElement): gsap.core.Timeline {
       .timeline()
       // everything but the shades lets go; the frames close up around the "m"
       .to(
-        q(".wordmark-letters, .intro-line, .intro-cta, .intro-skip, .shades-glare, .shades-glint, .shades-sparkle, .shades-knock"),
+        q(".wordmark-letters, .intro-line, .intro-cta, .shades-glare, .shades-glint, .shades-sparkle, .shades-knock"),
         { autoAlpha: 0, duration: 0.3, ease: "power1.out" },
         0,
       )
