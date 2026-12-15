@@ -51,7 +51,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 
 ## 6. The mascot — the GOAT
 
-- Look (from the real 3D-printed figurine): royal-blue goat, white horns, white dripping beard, white collar, white hoof tips and tail tip, black sunglasses, holds a navy seemore cup, one front hoof on a white rock, stands on a seemore base.
+- Look (from the real 3D-printed figurine — the photo is the truth): royal-blue goat with blue horns and blue inner ears (white ear rims), white face, white forehead tuft, white dripping beard, white collar, white socks above blue hooves, white tail tuft, sunglasses with dark frames and black lenses. Holds a white seemore cup with a navy band, one front hoof on a white rock, stands on a white seemore base with a print-blue panel.
 - Personality: cool, confident, chill, a bit of a show-off — he is the G.O.A.T. Moves slow and smooth, never frantic. Small reactions, no slapstick.
 - Shades stay on. He lowers them a little once in the story; he takes them off only in the footer finale.
 - Never off-model: no new outfits, props, colors or text on him. Speech: one short line at most.

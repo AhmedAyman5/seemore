@@ -26,3 +26,6 @@ dist-ssr
 # Playwright MCP output
 .playwright-mcp/
 /*.png
+
+# Blender backups
+*.blend1

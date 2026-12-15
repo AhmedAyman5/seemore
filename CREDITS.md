@@ -19,6 +19,12 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | Gerstein Regular (demo) | `source-assets/fonts/gerstein-regular-demo.otf` → `public/fonts/gerstein.woff2` | https://www.fontspace.com/gerstein-font-f165233 | Grezline Studio — Akhmad Reza Fauzi (https://grezlinestudio.com/) | Demo — personal use only, no commercial use | **commercial license needed before launch.** Item names and prices (from the printed menu) |
 | Bricolage Grotesque | `@fontsource-variable/bricolage-grotesque` (dev) → `public/fonts/bricolage-grotesque.woff2`, `public/fonts/cs-lamont-fallback.woff2` | https://github.com/ateliertriay/bricolage | Mathieu Triay / The Bricolage Grotesque Project Authors | SIL OFL 1.1 | body text (opsz 14, wght 200–800); its wght-800 display cut also supplies the digits/punctuation CS Lamont lacks |
 
+## 3D models
+
+| Asset | File(s) | Source URL | Author | License | Notes |
+| ----- | ------- | ---------- | ------ | ------- | ----- |
+| seemore GOAT figurine | `scripts/blender/build_goat.py` → `source-assets/models/goat.blend`, `public/assets/models/goat.glb`, `public/assets/models/goat-mobile.glb` | original model built by script for seemore, references: client figurine photo | built for seemore by script (no imported or traced meshes) | original work for the client | references only looked at: `source-assets/brand/goat-figurine.png` and the reconstruction screenshots in `source-assets/reference/goat/`. The base and cup wordmark is the client's own `seemore-wordmark.svg`, extruded. Review renders are in `source-assets/reference/goat-renders/` |
+
 ## Libraries
 
 | Asset | File(s) | Source URL | Author | License | Notes |
@@ -29,3 +35,5 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | Motion | `motion` | https://motion.dev | Matt Perry | MIT | component UI motion |
 | sharp (dev) | `sharp` | https://sharp.pixelplumbing.com | Lovell Fuller | Apache-2.0 | `scripts/images.mjs`, not shipped |
 | fontTools + brotli (build, Python) | `scripts/fonts.py` | https://github.com/fonttools/fonttools | fontTools authors | MIT | font subsetting, not shipped |
+| @gltf-transform/cli 4.5 (dev) | `@gltf-transform/cli` | https://gltf-transform.dev | Don McCurdy | MIT | optimizes (meshopt + quantization), validates and inspects the goat GLBs; not shipped |
+| Blender 4.5 LTS (build tool) | `scripts/blender/*.py` | https://www.blender.org | Blender Foundation | GPL-2.0-or-later (the app; models made with it belong to their author) | builds and renders the goat headless; not shipped, not a project dependency |
