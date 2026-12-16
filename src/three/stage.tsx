@@ -22,8 +22,8 @@ import { StageRoot } from "./stage-root";
 //
 // - Quality: detect-gpu picks the starting level and the model; drei's
 //   PerformanceMonitor steps it down (DPR, finish) if frames drop.
-// - It draws only while the hero is revealed, on screen and the tab is
-//   visible; otherwise the loop sleeps ("demand", nothing invalidates). Before
+// - It draws only while the hero is revealed, on screen, not covered by the
+//   pour's footage and the tab is visible; otherwise the loop sleeps ("demand", nothing invalidates). Before
 //   the reveal it draws exactly one frame under the intro, to compile shaders
 //   and upload the model, so the goat is alive the moment the iris opens.
 // - The canvas is transparent: the cream is the page's own, so the poster,
@@ -136,7 +136,7 @@ function useOnScreen(element: HTMLElement | null): boolean {
 function StageCanvas({ quality }: { quality: Quality }) {
   const [level, setLevel] = useState<QualityLevel>(quality.level);
   const settings = levelSettings(level, quality.phone);
-  const { revealed } = useStage();
+  const { revealed, covered } = useStage();
   const calm = useMedia("(prefers-reduced-motion: reduce)");
   const split = useMedia(HERO_SPLIT_MEDIA);
   const pageVisible = usePageVisible();
@@ -147,7 +147,8 @@ function StageCanvas({ quality }: { quality: Quality }) {
     box: document.getElementById("hero-goat"),
   }));
   const heroOnScreen = useOnScreen(hero.view);
-  const active = revealed && heroOnScreen && pageVisible;
+  // asleep while the pour's footage covers the whole screen (src/lib/pour-player.ts)
+  const active = revealed && heroOnScreen && pageVisible && !covered;
 
   // PerformanceMonitor samples real frame rates; we move one level at a time.
   // (Its own flipflops counter also counts inclines that change nothing — a
@@ -186,6 +187,8 @@ function StageCanvas({ quality }: { quality: Quality }) {
         data-gpu-detection={quality.detection}
         data-quality={level}
         data-model={quality.model.endsWith("goat-mobile.glb") ? "mobile" : "desktop"}
+        // whether the loop is awake (false: off screen, hidden tab, or covered by the pour)
+        data-active={active}
       >
         <StageRoot
           dpr={[1, settings.dpr]}

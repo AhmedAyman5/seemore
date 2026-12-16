@@ -29,3 +29,6 @@ dist-ssr
 
 # Blender backups
 *.blend1
+
+# Stock source clips for the pour (43 MB): re-download them, see source-assets/README.md
+source-assets/video/

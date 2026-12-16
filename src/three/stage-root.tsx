@@ -42,6 +42,7 @@ function draw(canvas: HTMLCanvasElement | null, live: Live) {
 }
 
 export function StageRoot({ className, ...props }: StageRootProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<Live>({ root: null, size: null, props: null });
 
@@ -62,23 +63,34 @@ export function StageRoot({ className, ...props }: StageRootProps) {
     draw(canvasRef.current, liveRef.current);
   });
 
-  // the canvas is fixed and fills the viewport: follow its box
+  // Follow the BOX, never the canvas: R3F's gl.setSize(w, h, updateStyle)
+  // writes the size as inline px onto the <canvas>, so after the first frame
+  // the canvas no longer follows its container and an observer on it never
+  // fires again. That was the "blank hero after a resize": R3F kept its first
+  // size, so every View's scissor and on-screen test used stale numbers (R3F's
+  // own <Canvas> measures a wrapper div for the same reason). The box is
+  // 100% of .stage-canvas (100lvh): the phone URL bar never resizes it.
   useLayoutEffect(() => {
+    const box = boxRef.current;
     const canvas = canvasRef.current;
     const live = liveRef.current;
-    if (!canvas) return;
-    const ro = new ResizeObserver(() => {
-      const { width, height } = canvas.getBoundingClientRect();
+    if (!box || !canvas) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
       const prev = live.size;
       if (width === 0 || height === 0 || (prev && prev.width === width && prev.height === height)) return;
       live.size = { width, height, top: 0, left: 0 };
       draw(canvas, live);
     });
-    ro.observe(canvas);
+    ro.observe(box);
     return () => ro.disconnect();
   }, []);
 
-  return <canvas ref={canvasRef} className={className} style={{ display: "block", width: "100%", height: "100%" }} />;
+  return (
+    <div ref={boxRef} className={className} style={{ width: "100%", height: "100%", overflow: "hidden" }}>
+      <canvas ref={canvasRef} style={{ display: "block" }} />
+    </div>
+  );
 }
 
 class RootBoundary extends Component<{ onError: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {

@@ -106,14 +106,23 @@ Tiers only change quality. They never remove the story, the lens, the goat, the 
   - The ring's progress is real (`src/lib/boot-progress.ts`) and tracks only the hero's **first frame**: fonts + the hero poster (critical tasks). Never the 3D: it registers as a non-critical task (reported, for debugging) and keeps loading behind the opened hero, then crossfades in over the matching poster when it is live — also when the visitor is already scrolling (the 3D wakes on the poster's pose and eases to the scroll position).
   - A tap opens the iris at once onto the poster (it waits only for fonts + poster, capped at 3 s).
   - No skip button: "see more" is the only visible way in, and the place iOS motion permission is asked. Esc is a hidden keyboard shortcut to the end state. Focus starts on the dialog, moves onto "see more" as soon as it is visible, and goes to the hero `h1` after the iris.
-- **The pour:** shader uniforms `uFill`, `uMilk`, `uEspresso`, `uSwirl` driven from `scrollState.pour`. Order: ice → milk → espresso swirling down. Scrolling back reverses it. Ice is a few instanced shapes; transmission only on the high tier.
+- **The pour:** stock macro footage, scrubbed by scroll — not a shader. Order: ice → milk → espresso swirling down → the real iced spanish latte. Scrolling back un-pours.
+  - Choreography in svh lives in `src/lib/pour-plan.ts` (iris, beats, wipes, payoff). One scrubbed GSAP timeline per section writes `scrollState.pour`; the painter reads the timeline's value every frame (a refresh re-renders a scrubbed timeline without `onUpdate`, so never rely on `onUpdate` for the drawn position).
+  - Painter: `src/lib/pour-player.ts`, a lazy chunk drawing on one 2D canvas (sticky, `100lvh`). The dive opens a lens from the hero cup (`heroCup`), liquid wipes (milk rising, espresso pouring down) carry one beat into the next, the payoff is DOM over the page's cream.
+  - Loader: `src/lib/frame-sequence.ts`. Two sets (phone 720×1280, desktop 1600×900, 114 frames; the set follows the canvas aspect). Coarse to fine (every 4th, then every 2nd, then the rest), nearest ahead of the playhead first; frames the painter waits for jump the queue (only coarse ones until the coarse pass is in). Decoded frames are capped (phone 14, desktop 18, LRU) and `close()` waits for idle time. A missing frame shows its nearest decoded neighbour, never a blank; frames blend toward the next planned one.
+  - Loading order: nothing of the pour (chunk, frames, payoff photo) before the intro is over and the goat GLB has loaded; then idle-time low-priority prefetch of the coarse pass; the full load starts when the hero is half scrolled.
+  - Lite plan: `src/lib/net-meter.ts` measures the real throughput of the frame downloads (plus `saveData` / `effectiveType`); below ~320 KB/s only every 2nd frame is loaded and the blend covers the gap. Fast connections keep the full set.
+  - The `covered` flag (`setStageCovered`): while the footage fills the screen (stage stuck, on screen, between the open lens and the reveal) the 3D canvas sleeps. It drops at once when the section leaves or unsticks.
+  - Reduced motion: no scrub, no canvas — the three beat stills and the payoff, stacked, with fades.
+  - If the footage is ever unavailable, the fallback is a shader pour (uniforms driven from `scrollState.pour`).
+- **Resizes:** a phone URL bar must never refresh or move anything (`ignoreMobileResize`, `lvh` for fixed and sticky stages, `svh` for scroll lengths). A real resize or rotation keeps the visitor's place: `src/lib/scroll-anchor.ts` restores the same fraction of the same section after the refresh. Measure the 3D canvas through its wrapper box (`StageRoot`), never the canvas, whose size R3F pins inline.
 - **Day → night:** one ScrollTrigger over the whole page scrubs the CSS variable `--sky` from cream to navy. Text colors switch at thresholds so contrast stays AA.
 - **Sound (Howler):** off by default; loads only after the toggle is turned on; short sprites (ambience, espresso, ice clink, goat). Remember the choice in `localStorage` inside `try/catch`.
 
 ## 10. Reduced motion
 
 - No Lenis, no scrubbed pins: pinned scenes become stacked frames with crossfades.
-- The pour shows its finished state with a simple fade.
+- The pour shows its three beat stills and the finished drink with simple fades.
 - The lens and the goat stay, but calm: no idle sway, no tilt-follow.
 
 ## 11. Before you say it's done

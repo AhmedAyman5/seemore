@@ -41,6 +41,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 - shadcn: ask before `shadcn add` from any URL or non-default registry, and before any `--overwrite`.
 - Never install skills, plugins or MCP servers.
 - Playwright MCP: open `localhost` URLs only.
+- To find and download free assets you may use web search, web fetch and curl. Playwright still opens localhost only.
 
 ## 5. Brand
 
@@ -62,6 +63,7 @@ For any library API — especially **Anime.js v4**, Motion, Lenis, drei and R3F 
 - Never invent menu items, prices, ingredients, descriptions, reviews, ratings, numbers, history, awards, people or social handles.
 - All menu data lives in `src/data/menu.ts` — the single source of truth. Prices below were verified by eye against every page of the printed menu. Do NOT read prices from PDF text extraction: its column order is wrong.
 - Missing info → list it as a `TODO` in the report. Never a placeholder that looks real.
+- Stock photos and videos (Pexels, Mixkit, Pixabay, Unsplash — free commercial licenses, each in CREDITS.md) may be used for atmosphere: coffee, milk, ice, beans, steam, textures. Never present them as the café's own place, people or products, and never put the seemore logo on them as if they were theirs.
 - Facts we can use: address "2 Saad Zaghloul St, Mansoura, Dakahlia, Egypt"; opening hours "8:00 AM – 2:00 AM"; socials via Linktree `https://linktr.ee/seemore.eg`; full menu `https://drive.google.com/file/d/1_PZA1KBvNjG3MgEceap69AvvpoBYI27X/view`; map = a Google Maps search link for the address.
 
 Menu data (prices in egp):
@@ -85,7 +87,7 @@ Where they go:
 
 0. **intro — "the lens"**: navy screen; the shades draw out from the bridge, the wordmark writes across the lenses ("see" left lens, "m" on the bridge, "ore" right lens), "ready to see what others miss?" lights up word by word, a glint runs across the lenses. The "see more" pill's outline shows the real loading progress; its tap asks iOS motion permission, starts sound if chosen, and irises the lenses open into the hero.
 1. **hero**: the GOAT in 3D on cream. Head follows the pointer (desktop) or phone tilt (mobile, drag fallback). The lens shows a hidden "seemore view" of the scene. On scroll the camera orbits and he raises his cup.
-2. **the pour**: the camera dives into the clear seemore cup; scroll drives ice → milk → espresso swirling into an iced spanish latte. Shader, not video. Scrolling back un-pours.
+2. **the pour**: the camera dives into the clear seemore cup; scroll drives ice → milk → espresso swirling into an iced spanish latte. Built from stock macro footage (Pexels, atmosphere only), not a shader: the clips become scroll-scrubbed WebP frame sequences (a phone set and a desktop set) drawn on a 2D canvas; the dive opens a lens from the hero goat's cup, liquid wipes carry each beat into the next (milk rising, espresso pouring down), and the payoff is the real iced spanish latte cut-out with its name and price. On slow networks a lite plan loads every 2nd frame and blends neighbours. Scrolling back un-pours.
 3. **story — "see what others miss"**: only real facts (name, Mansoura, brand lines, hours). The goat lowers his shades a little.
 4. **signature drinks**: real cut-out photos under condensation fog you wipe with the lens or a finger; the background takes each drink's color.
 5. **menu teaser**: the most important content. Tabs, cards with real photos, item detail (dialog on desktop, bottom drawer on mobile), a clear "see the full menu" CTA to the Drive link.

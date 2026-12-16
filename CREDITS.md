@@ -19,6 +19,16 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | Gerstein Regular (demo) | `source-assets/fonts/gerstein-regular-demo.otf` → `public/fonts/gerstein.woff2` | https://www.fontspace.com/gerstein-font-f165233 | Grezline Studio — Akhmad Reza Fauzi (https://grezlinestudio.com/) | Demo — personal use only, no commercial use | **commercial license needed before launch.** Item names and prices (from the printed menu) |
 | Bricolage Grotesque | `@fontsource-variable/bricolage-grotesque` (dev) → `public/fonts/bricolage-grotesque.woff2`, `public/fonts/cs-lamont-fallback.woff2` | https://github.com/ateliertriay/bricolage | Mathieu Triay / The Bricolage Grotesque Project Authors | SIL OFL 1.1 | body text (opsz 14, wght 200–800); its wght-800 display cut also supplies the digits/punctuation CS Lamont lacks |
 
+## Stock video (atmosphere only)
+
+Free stock footage for the pour (scene 2). It shows a generic iced latte being made — never presented as the café's own place, people or drink, and never shown with the seemore logo on it. The café's real drink appears after it, as its own product photo.
+
+| Asset | File(s) | Source URL | Author | License | Notes |
+| ----- | ------- | ---------- | ------ | ------- | ----- |
+| "Adding ice cubes to glass" | `source-assets/video/pexels-14461053-adding-ice-cubes-to-glass.mp4` → `public/assets/pour/{phone,desktop}/` frames 0–27 (`poster.webp`, `f-001`…`f-027`), `public/assets/pour/stills/ice-*.webp` | https://www.pexels.com/video/adding-ice-cubes-to-glass-14461053/ | 宇航 钱 (https://www.pexels.com/@3525678/) | Pexels License (https://www.pexels.com/license/) — free commercial use, no attribution required | the ice beat: 0.6–4.0 s, cropped, graded and resampled to frames by `scripts/pour-frames.mjs` |
+| "Pouring milk in a tall glass with ice cubes" | `source-assets/video/pexels-12755440-pouring-milk-in-a-tall-glass-with-ice-cubes.mp4` → pour frames 28–67, `stills/milk-*.webp` | https://www.pexels.com/video/pouring-milk-in-a-tall-glass-with-ice-cubes-12755440/ | Srattha Nualsate (https://www.pexels.com/@srattha-nualsate-2695613/) | Pexels License — free commercial use, no attribution required | the milk beat: 0.3–5.0 s |
+| "Iced coffee latte in sunlit room" | `source-assets/video/pexels-38022147-iced-coffee-latte-in-sunlit-room.mp4` → pour frames 68–113, `stills/espresso-*.webp` | https://www.pexels.com/video/iced-coffee-latte-in-sunlit-room-38022147/ | peri (https://www.pexels.com/@peri-2149976252/) | Pexels License — free commercial use, no attribution required | the espresso beat: 4.6–9.2 s |
+
 ## 3D models
 
 | Asset | File(s) | Source URL | Author | License | Notes |
@@ -34,7 +44,8 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | @gsap/react | `@gsap/react` | https://github.com/greensock/react | GreenSock / Webflow | GSAP Standard license | `useGSAP` hook |
 | Lenis | `lenis` | https://github.com/darkroomengineering/lenis | darkroom.engineering | MIT | smooth wheel scroll |
 | Motion | `motion` | https://motion.dev | Matt Perry | MIT | component UI motion |
-| sharp (dev) | `sharp` | https://sharp.pixelplumbing.com | Lovell Fuller | Apache-2.0 | `scripts/images.mjs`, not shipped |
+| sharp (dev) | `sharp` | https://sharp.pixelplumbing.com | Lovell Fuller | Apache-2.0 | `scripts/images.mjs`, `scripts/pour-frames.mjs`; not shipped |
+| FFmpeg (build tool) | `scripts/pour-frames.mjs` | https://ffmpeg.org (Windows build: Gyan.FFmpeg via winget) | FFmpeg developers | LGPL-2.1-or-later / GPL (the tool; its output frames are ours) | trims, crops, grades and resamples the stock clips into frames; not shipped, not a project dependency |
 | fontTools + brotli (build, Python) | `scripts/fonts.py` | https://github.com/fonttools/fonttools | fontTools authors | MIT | font subsetting, not shipped |
 | @gltf-transform/cli 4.5 (dev) | `@gltf-transform/cli` | https://gltf-transform.dev | Don McCurdy | MIT | optimizes (meshopt + quantization), validates and inspects the goat GLBs; not shipped |
 | Blender 4.5 LTS (build tool) | `scripts/blender/*.py` | https://www.blender.org | Blender Foundation | GPL-2.0-or-later (the app; models made with it belong to their author) | builds and renders the goat headless; not shipped, not a project dependency |

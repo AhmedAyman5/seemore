@@ -15,6 +15,10 @@ import { useSyncExternalStore } from "react";
 //                   the stage stays paused under the overlay
 //   status          the stage chunk reports how far it got; the hero fades its
 //                   poster out once the 3D is "live"
+//   covered         the pour's footage fills the whole screen: nothing of the
+//                   3D can be seen, so the stage sleeps (setStageCovered)
+//   heroCup         where the goat's cup is on screen, written by the 3D camera
+//                   each frame it draws; the pour's lens opens from it
 //
 //   idle      nothing requested yet
 //   loading   chunk, GPU tier, model or first frame still coming
@@ -30,12 +34,14 @@ export type StageSnapshot = {
   readonly requested: boolean;
   readonly revealed: boolean;
   readonly status: StageStatus;
+  /** another scene covers the whole screen (the pour's footage): the stage may sleep */
+  readonly covered: boolean;
 };
 
 /** a class on <html>: CSS shows the hero poster only once the hero is revealed */
 export const HERO_REVEALED_CLASS = "hero-revealed";
 
-let snapshot: StageSnapshot = { requested: false, revealed: false, status: "idle" };
+let snapshot: StageSnapshot = { requested: false, revealed: false, status: "idle", covered: false };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<StageSnapshot>) {
@@ -43,7 +49,8 @@ function set(next: Partial<StageSnapshot>) {
   if (
     merged.requested === snapshot.requested &&
     merged.revealed === snapshot.revealed &&
-    merged.status === snapshot.status
+    merged.status === snapshot.status &&
+    merged.covered === snapshot.covered
   ) {
     return;
   }
@@ -76,6 +83,18 @@ export function revealHero(): void {
   document.documentElement.classList.add(HERO_REVEALED_CLASS);
   set({ revealed: true });
 }
+
+/** a full-screen scene (the pour) hides the stage, or stops hiding it (idempotent) */
+export function setStageCovered(covered: boolean): void {
+  set({ covered });
+}
+
+/**
+ * The hero cup on screen, in client px: its middle and its apparent radius.
+ * Written by the 3D camera (src/three/hero/hero-camera.tsx) on every frame it
+ * draws; `valid` once it has been written. Mutable on purpose, read per frame.
+ */
+export const heroCup = { x: 0, y: 0, radius: 0, valid: false };
 
 export function useStage(): StageSnapshot {
   return useSyncExternalStore(stage.subscribe, stage.getSnapshot, stage.getSnapshot);

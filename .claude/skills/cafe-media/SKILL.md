@@ -62,6 +62,17 @@ ffmpeg -i in.mov -vf "fps=24,scale=960:-2" frames/%03d.webp
 
 Videos autoplay muted, `playsinline`, with a poster, and lazy-load below the fold.
 
+### The pour frames (scene 2)
+
+- Source clips (Pexels, 43 MB) live in `source-assets/video/` and **stay out of git** (`.gitignore`). Every clip's page, author, exact download size and file name is in `source-assets/README.md`, so anyone can download them again. Only the processed frames in `public/assets/pour/` are committed.
+- Build: `npm run assets:pour` (`scripts/pour-frames.mjs`: ffmpeg trims, crops, grades and denoises each beat, sharp encodes WebP). Trims, crops, focus points and qualities are at the top of the script. It also writes `src/data/pour-frames.ts` (never edit that by hand).
+- Output: 114 frames per set (ice 0–27, milk 28–67, espresso 68–113), every frame (frame 0 = `poster.webp` included) at its beat's quality:
+  - `phone/` 720×1280 — budget 4 MB per set (now 3.82 MB; largest frame 58 KB)
+  - `desktop/` 1600×900 — budget 8 MB per set (now 3.98 MB; largest frame 100 KB)
+  - `stills/<beat>-{phone,desktop}.webp` — one still per beat for reduced motion (quality 74)
+- The lite plan (every 2nd frame + the last) is about half: phone 1.95 MB, desktop 2.03 MB. The coarse pass (every 4th) is about a quarter.
+- A new clip: Pexels / Mixkit / Pixabay only, a row in `CREDITS.md` and a row in the README table, and the same rule: atmosphere, never presented as the café's own.
+
 ## 6. 3D models (gltf-transform)
 
 ```bash

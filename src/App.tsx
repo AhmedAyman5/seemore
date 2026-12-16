@@ -57,7 +57,7 @@ function Page() {
         </a>
         <main tabIndex={-1}>
           <Hero />
-          <Pour />
+          <Pour introDone={!introOpen} />
           <Story />
           <Signature />
           <MenuTeaser />
