@@ -67,7 +67,10 @@ export function Intro({ onClose }: { onClose: () => void }) {
     document.documentElement.setAttribute("data-app", "");
   }, []);
 
-  // SplitText, DrawSVG and MorphSVG load as their own chunks; the boot screen covers the wait
+  // SplitText and DrawSVG load as their own chunks (preloaded from index.html); the boot
+  // screen covers the wait. MorphSVG is only for the iris, after the tap: it is asked for
+  // now, but the intro does not wait for it, and it is not preloaded, so on a slow
+  // network its bytes never compete with the main bundle (the tap waits for it instead)
   useEffect(() => {
     let cancelled = false;
     const font = Promise.race([
@@ -77,13 +80,10 @@ export function Intro({ onClose }: { onClose: () => void }) {
     const plugins = reduced
       ? Promise.resolve(null)
       : Promise.race([
-          Promise.all([
-            loadGsapPlugin("SplitText"),
-            loadGsapPlugin("DrawSVGPlugin"),
-            loadGsapPlugin("MorphSVGPlugin"),
-          ]).then(([SplitText]) => SplitText),
+          Promise.all([loadGsapPlugin("SplitText"), loadGsapPlugin("DrawSVGPlugin")]).then(([SplitText]) => SplitText),
           delay(PLUGIN_TIMEOUT_MS).then(() => Promise.reject(new Error("GSAP plugins timed out"))),
         ]);
+    if (!reduced) loadGsapPlugin("MorphSVGPlugin").catch(() => undefined);
     Promise.all([plugins, font]).then(
       ([SplitText]) => {
         if (!cancelled) setMode(SplitText ? { kind: "full", SplitText } : { kind: "calm" });
@@ -134,20 +134,33 @@ export function Intro({ onClose }: { onClose: () => void }) {
         // crossfades in over the poster later): no fake wait, never more than 3 s
         phase = "waiting";
         root.querySelector(".intro-see-more")?.setAttribute("aria-busy", "true");
-        const open = contextSafe(() => {
+        const open = contextSafe((canIris: boolean) => {
           if (phase !== "waiting" || !root.isConnected) return;
           phase = "leaving";
           intro.kill();
           // the hero is about to be seen: its poster shows, the 3D starts drawing
           revealHero();
-          if (mode.kind === "full") {
+          if (mode.kind === "full" && canIris) {
             openIris(root).eventCallback("onComplete", finish);
             return;
           }
           releaseGutter(0, 0.6);
           gsap.to(root, { autoAlpha: 0, duration: 0.6, ease: "power1.inOut", onComplete: finish });
         });
-        Promise.race([bootProgress.whenReady(), delay(MAX_WAIT_MS)]).then(open);
+        // the iris needs MorphSVG (asked for when the intro mounted, usually long in);
+        // if it is not there within the same cap, the intro fades out instead
+        const heroReady = Promise.race([bootProgress.whenReady(), delay(MAX_WAIT_MS)]);
+        const irisReady =
+          mode.kind === "full"
+            ? Promise.race([
+                loadGsapPlugin("MorphSVGPlugin").then(
+                  () => true,
+                  () => false,
+                ),
+                delay(MAX_WAIT_MS).then(() => false),
+              ])
+            : Promise.resolve(false);
+        Promise.all([heroReady, irisReady]).then(([, canIris]) => open(canIris));
       });
       exitRef.current = exit;
 

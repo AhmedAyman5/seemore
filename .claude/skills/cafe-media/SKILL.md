@@ -97,8 +97,9 @@ pyftsubset source-assets/fonts/CSLamont.otf --unicodes="U+0020-007E,U+00A0-00FF,
 ```
 
 - Same for Gerstein and the body font. Latin subset only (English site).
-- `@font-face` with `font-display: swap`. Preload only the display font used above the fold.
-- Exception: the display font used by the boot screen is inlined as a data URI in the critical CSS (it is tiny), so the first paint never waits for it.
+- `@font-face` with `font-display: swap`.
+- The display font used by the boot screen is inlined as a data URI in the critical CSS (it is tiny), so the first paint never waits for it.
+- No `<link rel="preload" as="font">` by default: on a slow network a preloaded font takes bandwidth from the CSS and the main JS, which FCP and "see more" wait for (measured: the 36 KB body font preloaded made both slower). The ring's body font is requested with the main JS (`src/lib/boot-tasks.ts`) and still lands well before "see more". If a font ever becomes the last thing the intro waits for, list its family in `src/lib/boot-fonts.ts` — the boot-screen plugin then injects the preload with the URL from the built CSS — and measure again.
 
 ## 8. Sounds
 

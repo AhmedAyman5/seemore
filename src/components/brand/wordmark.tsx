@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
 import {
   DESCRIPTOR_LETTERS,
   WORDMARK_DESCRIPTOR_VIEWBOX,
@@ -31,7 +31,7 @@ export function Wordmark({ descriptor = false, className, ...props }: WordmarkPr
       role="img"
       aria-label={descriptor ? "seemore specialty coffee" : "seemore"}
       focusable="false"
-      className={cn("wordmark block h-auto", className)}
+      className={cx("wordmark block h-auto", className)}
       {...props}
     >
       <g className="wordmark-letters">

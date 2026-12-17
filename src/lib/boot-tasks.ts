@@ -1,3 +1,4 @@
+import { BODY_FONT_FAMILY } from "./boot-fonts";
 import { bootProgress } from "./boot-progress";
 
 /** the hero reports this one when its poster image has loaded (or failed) */
@@ -19,7 +20,8 @@ export const HERO_3D_TASK = "hero-3d";
 export function registerBootTasks(): void {
   // CS Lamont letters + its "?" face: both inlined in index.html, so this settles at once
   bootProgress.track("font-display", document.fonts.load('400 1em "CS Lamont"', "seemore?"));
-  bootProgress.track("font-body", document.fonts.load('400 1em "Bricolage Grotesque"'));
+  // the body face: requested here, with the main JS — deliberately not preloaded (boot-fonts.ts)
+  bootProgress.track("font-body", document.fonts.load(`400 1em "${BODY_FONT_FAMILY}"`));
   bootProgress.add(HERO_POSTER_TASK, { weight: 2 });
   bootProgress.add(HERO_3D_TASK, { weight: 6, critical: false });
 }

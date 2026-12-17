@@ -1,8 +1,10 @@
 // Vite plugin: the static boot screen (CLAUDE.md §10 — first paint needs no JS).
 //
-// Fills four markers in index.html, in dev and in the build:
+// Fills five markers in index.html, in dev and in the build:
 //   <!-- boot:modulepreload --> → <link rel="modulepreload"> for the intro's lazy
 //                                 GSAP plugin chunks (build only: hashed names)
+//   <!-- boot:font-preload -->  → <link rel="preload" as="font"> for the ring fonts listed
+//                                 in src/lib/boot-fonts.ts (none today: see there why)
 //   <!-- boot:critical-css -->  → <style> with src/critical.css, its fonts
 //                                 inlined as data URIs
 //   <!-- boot:hero-poster -->   → <link rel="preload"> for the hero poster (one per layout)
@@ -16,10 +18,12 @@ import path from "node:path";
 import type { IndexHtmlTransformContext, Plugin } from "vite";
 
 import { bootScreenHtml } from "../src/components/sections/intro-stage.ts";
+import { PRELOADED_RING_FONTS } from "../src/lib/boot-fonts.ts";
 import { HERO_SPLIT_MEDIA, heroPoster, posterSrcSet, type HeroPosterArt } from "../src/data/hero-poster.ts";
 
 const MARKERS = {
   modulepreload: "<!-- boot:modulepreload -->",
+  fonts: "<!-- boot:font-preload -->",
   css: "<!-- boot:critical-css -->",
   poster: "<!-- boot:hero-poster -->",
   screen: "<!-- boot:screen -->",
@@ -39,9 +43,12 @@ function minifyCss(css: string): string {
  * The intro waits for these lazy chunks (src/lib/gsap.ts → loadGsapPlugin).
  * They stay separate chunks, out of the main bundle; preloading them lets
  * their download start with the HTML instead of after the main bundle runs.
- * Flip is not needed by the intro, so it is not preloaded.
+ * Only what the intro's first frame needs: MorphSVG (the iris, after the tap)
+ * is fetched once the intro runs, so on a slow network its bytes do not
+ * compete with the main bundle, which is what "see more" waits for. Flip is
+ * not needed by the intro.
  */
-const INTRO_PLUGIN_MODULES = ["gsap/SplitText.js", "gsap/DrawSVGPlugin.js", "gsap/MorphSVGPlugin.js"];
+const INTRO_PLUGIN_MODULES = ["gsap/SplitText.js", "gsap/DrawSVGPlugin.js"];
 
 function modulepreloadTags(ctx: IndexHtmlTransformContext, base: string): string {
   if (!ctx.bundle) return ""; // dev: modules are served unbundled
@@ -56,6 +63,40 @@ function modulepreloadTags(ctx: IndexHtmlTransformContext, base: string): string
     return chunk.fileName;
   });
   return [...new Set(files)].map((f) => `<link rel="modulepreload" crossorigin fetchpriority="low" href="${base}${f}" />`).join("");
+}
+
+/** the url() of the first woff2 @font-face for `family` in a stylesheet, or null */
+function fontFaceUrl(css: string, family: string): string | null {
+  for (const [face] of css.matchAll(/@font-face\s*\{[^}]*\}/g)) {
+    const named = new RegExp(`font-family:\\s*(["']?)${family}\\1\\s*[;}]`).test(face);
+    const url = /url\(\s*["']?([^"')]+\.woff2)["']?\s*\)/.exec(face)?.[1];
+    if (named && url) return url;
+  }
+  return null;
+}
+
+/**
+ * A preload for each ring font listed in src/lib/boot-fonts.ts, so it starts
+ * with the HTML instead of when the main JS calls document.fonts.load. The list
+ * is empty today: on Slow 4G a preloaded font takes bandwidth from the CSS and
+ * the main JS, which FCP and "see more" wait for (measured; see boot-fonts.ts).
+ * The URL is the one the page's CSS really uses: read from the emitted
+ * stylesheet in the build (hashed names included, if a font ever moves into
+ * the bundle), from src/index.css in dev — so it can never miss the request.
+ */
+function fontPreloadTags(ctx: IndexHtmlTransformContext, indexCss: string, base: string): string {
+  const sheets = ctx.bundle
+    ? Object.values(ctx.bundle).flatMap((out) =>
+        out.type === "asset" && out.fileName.endsWith(".css") ? [String(out.source)] : [],
+      )
+    : [fs.readFileSync(indexCss, "utf8")];
+  return PRELOADED_RING_FONTS.map((family) => {
+    const url = sheets.map((css) => fontFaceUrl(css, family)).find(Boolean);
+    if (!url) throw new Error(`[boot-screen] no woff2 @font-face found for "${family}"`);
+    // a built sheet links relative to itself (../fonts/x.woff2 stays /fonts/x.woff2 with base "/")
+    const href = /^(\/|https?:|data:)/.test(url) ? url : `${base}${url.replace(/^(\.\.?\/)+/, "")}`;
+    return `<link rel="preload" as="font" type="font/woff2" crossorigin fetchpriority="low" href="${href}" />`;
+  }).join("");
 }
 
 /** url("/fonts/x.woff2") → data URI: critical.css holds only tiny faces, inlined so nothing waits on them */
@@ -83,6 +124,7 @@ function posterPreloadTags(): string {
 
 export function bootScreen(): Plugin {
   let cssFile = "";
+  let indexCssFile = "";
   let publicDir = "";
   let base = "/";
 
@@ -90,6 +132,7 @@ export function bootScreen(): Plugin {
     name: "seemore:boot-screen",
     configResolved(config) {
       cssFile = path.resolve(config.root, "src/critical.css");
+      indexCssFile = path.resolve(config.root, "src/index.css");
       publicDir = config.publicDir;
       base = config.base;
     },
@@ -113,6 +156,7 @@ export function bootScreen(): Plugin {
         // function replacers: a "$" in the inserted text must stay literal
         return html
           .replace(MARKERS.modulepreload, () => modulepreloadTags(ctx, base))
+          .replace(MARKERS.fonts, () => fontPreloadTags(ctx, indexCssFile, base))
           .replace(MARKERS.css, () => `<style>${css}</style>`)
           .replace(MARKERS.poster, () => posterPreloadTags())
           .replace(MARKERS.screen, () => bootScreenHtml());

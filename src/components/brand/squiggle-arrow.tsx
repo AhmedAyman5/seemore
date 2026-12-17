@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
 import { ARROW_PATHS, ARROW_VIEWBOX } from "./brand-paths";
 
 type SquiggleArrowProps = Omit<ComponentProps<"svg">, "viewBox" | "children"> & {
@@ -21,7 +21,7 @@ export function SquiggleArrow({ label, className, ...props }: SquiggleArrowProps
       viewBox={ARROW_VIEWBOX}
       fill="currentColor"
       focusable="false"
-      className={cn("squiggle-arrow block h-auto", className)}
+      className={cx("squiggle-arrow block h-auto", className)}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
       {...props}
     >

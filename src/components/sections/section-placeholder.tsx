@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
 
 export type SectionTone = "day" | "navy" | "night";
 
@@ -43,7 +43,7 @@ export function SectionPlaceholder({
       id={id}
       aria-labelledby={headingId}
       data-placeholder
-      className={cn(
+      className={cx(
         "relative isolate flex min-h-svh flex-col justify-center gap-8 py-16 ps-16 pe-6 sm:ps-24 sm:pe-12",
         toneClass[tone],
         className,
