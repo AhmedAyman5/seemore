@@ -64,8 +64,9 @@ Videos autoplay muted, `playsinline`, with a poster, and lazy-load below the fol
 
 ### The pour (scene 2)
 
-- On `experiment/3d-pour` the pour is real-time 3D and ships **no** video, frames or textures of its own: every texture is drawn in code (the glass's print from the wordmark paths, the words from CS Lamont on a canvas). Its only images are the reduced-motion / no-WebGL stills, captured from the real render (see `source-assets/reference/pour-3d/PROGRESS.md`).
-- `main` keeps the stock-footage version (Pexels clips → WebP frame sequences, `npm run assets:pour`); the clips are still listed in `source-assets/README.md`.
+- The pour is real-time 3D and ships **no** video, frames or textures of its own: every texture is drawn in code (the glass's print from the wordmark paths, the words from CS Lamont on a canvas). Its only images are the reduced-motion / no-WebGL stills, captured from the real render (see `source-assets/reference/pour-3d/PROGRESS.md`).
+- Re-capture the stills whenever the look of a beat changes: `scripts/pour-stills-capture.js` (a Playwright function, against the dev server), then `npm run pour:stills` (PNG originals in `source-assets/reference/pour-3d/stills/` → AVIF + WebP in `public/assets/pour/stills/`, ~9–17 KB each).
+- The first version of the pour (Pexels clips → WebP frame sequences) is in git history only (commit `6f6f826`, with its CREDITS rows and scripts); nothing of it ships.
 
 ## 6. 3D models (gltf-transform)
 

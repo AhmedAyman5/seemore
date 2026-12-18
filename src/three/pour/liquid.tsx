@@ -130,8 +130,9 @@ const fragmentShader = /* glsl */ `
   uniform vec4 uIceDim[6];
   uniform float uS;
   uniform int uSteps;      // samples along the eye's ray into the drink (the tier: 2, 3, 4)
+  uniform int uBufSteps;   // ...and when drawn into the refraction buffer (seen only blurred, through thick glass)
   uniform vec4 uEsp;       // presence, svh since it landed, swirl (rad), settle
-  uniform vec4 uEspShape;  // landing x, z (local), how deep its clouds reach, the caramel band's depth
+  uniform vec4 uEspShape;  // landing x, z (local), the caramel layer's depth, the drink's height (level − floor)
   varying vec3 vLocal;
   varying vec3 vPos;
   varying vec3 vNrm;
@@ -179,53 +180,149 @@ const fragmentShader = /* glsl */ `
     return vec3(dot(v, vAxisX), v.y, dot(v, vAxisZ));
   }
 
-  // ---- the espresso: a concentration c(p) in 0..1, like ink settling in water — a caramel band under
-  // the surface, soft veils hanging from its underside and fine feathery tendrils, all translucent;
-  // swirled and sinking with s, settling into the photo's soft layers after the pour
+  // ---- the espresso (round 5): a concentration c(p) in 0..1, like ink poured into water — it blooms
+  // under the surface where the stream lands, then sinks through the milk as soft ribbons that wind
+  // slowly round the glass as they go down (a helix), billowing at their heads, fibrous, translucent
+  // where they cross; a caramel layer grows down from the top. After the pour it all settles into the
+  // product photo's look: coffee in the upper half grading softly into the milk, a few wisps left.
+  // Everything is a function of s (uEsp, uEspShape): scrolling back un-swirls it.
+
+  // the ribbons: x svh after the landing it leaves the bloom, y its angle from the landing point (rad),
+  // z how deep it ends (share of the column), w its half-width (scene units; 1 = 10 cm)
+  // (their start angles lag behind the landing point: the helix carries each one across the glass's
+  // front as it sinks — the visitor sees the turn, not just a head going down)
+  const vec4 RIBBON[7] = vec4[7](
+    vec4(1.0, -0.55, 0.55, 0.028),
+    vec4(6.0, -1.45, 0.82, 0.02),
+    vec4(14.0, 0.1, 0.46, 0.032),
+    vec4(24.0, -2.2, 0.76, 0.024),
+    vec4(36.0, -0.9, 0.62, 0.026),
+    vec4(50.0, -1.9, 0.9, 0.019),
+    vec4(66.0, -2.9, 0.7, 0.026)
+  );
+  // each ribbon's own helix (rad of turn per unit of depth: some steep, some lazy, so they cross) and
+  // the hook its head curls into (rad, either way)
+  const float TWIST[7] = float[7](1.7, 2.6, 1.2, 2.2, 1.5, 2.9, 1.9);
+  const float CURL[7] = float[7](0.35, -0.3, 0.45, 0.3, -0.4, 0.25, -0.35);
+  const float TWIST_MEAN = 2.0;
+  // (round 6) each ribbon its own character, so up close no two read as copies of one shape:
+  // x the size of its billowing head, y how far its helix wanders off true (rad), z how often it wanders
+  // (per unit of depth), w where along the wander it starts
+  const vec4 RVAR[7] = vec4[7](
+    vec4(0.070, 0.16, 9.0, 0.0),
+    vec4(0.056, 0.09, 15.0, 2.1),
+    vec4(0.088, 0.22, 6.5, 4.0),
+    vec4(0.062, 0.13, 11.5, 1.3),
+    vec4(0.078, 0.19, 8.0, 5.2),
+    vec4(0.050, 0.07, 17.0, 3.4),
+    vec4(0.066, 0.15, 10.0, 0.7)
+  );
+  // ...and its own blend of the noise volume's four channels for the wobble of its width and the comb of
+  // its fibres: unit weights, so each is as strong as one channel was, but a different field per ribbon
+  const vec4 RMIX[7] = vec4[7](
+    vec4(0.0, 0.0, 1.0, 0.0),
+    vec4(0.6, 0.0, -0.8, 0.0),
+    vec4(0.0, -0.6, 0.0, 0.8),
+    vec4(0.8, 0.0, 0.0, -0.6),
+    vec4(0.0, 0.8, 0.6, 0.0),
+    vec4(-0.6, 0.0, 0.0, 0.8),
+    vec4(0.0, 0.6, -0.8, 0.0)
+  );
+  const float PI = 3.14159265;
+  const float TAU = 6.28318531;
 
   float espresso(vec3 p) {
+    float H = max(uEspShape.w, 0.1);
     float depth = uDrink.x - p.y;
-    // the drink turns slowly about the glass's axis (a little more lower down)
-    float ang = uEsp.z * (0.6 + 0.4 * clamp(depth, 0.0, 1.0));
+    float age = uEsp.y;
+    // the whole drink turns slowly about the glass's axis (a little more lower down)
+    float ang = uEsp.z * (0.75 + 0.25 * clamp(depth / H, 0.0, 1.0));
     float ca = cos(ang);
     float sa = sin(ang);
     vec3 q = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);
-    float sink = uEsp.y * 0.0035;
-    // a slow warp: the veils fold and lean
-    vec4 w0 = noise4(q * vec3(2.0, 0.8, 2.0) + vec3(0.13, sink * 1.2, 0.71));
-    vec3 w = q + w0.xyz * vec3(0.08, 0.04, 0.08);
-    // veils: broad soft sheets, stretched downward; feathers: thin ridges of a finer field
-    vec4 a = noise4(w * vec3(3.0, 0.9, 3.0) + vec3(0.37, sink * 1.8, 0.05));
-    vec4 b = noise4(w * vec3(7.0, 2.2, 7.0) + vec3(0.61, sink * 2.6, 0.27));
-    float veil = smoothstep(-0.35, 0.6, a.w);
-    float feather = pow(1.0 - min(abs(b.w) * 1.6, 1.0), 4.0);
-    // the band: from the surface down to an uneven, soft underside
-    float soft = 0.035 + 0.05 * uEsp.w;
-    float under = uEspShape.w * (1.0 + 0.3 * a.x);
-    float band = 1.0 - smoothstep(under - soft, under + soft, depth);
-    // below it the clouds sink as far as they have reached, longer where a veil is strong, thinning out
-    float reach = max(uEspShape.z - under, 0.02);
-    float drop = max(depth - under, 0.0) / reach;
-    float curtain = veil * (1.0 - smoothstep(0.15, 1.0, drop / (0.35 + 0.65 * veil)));
-    float wisps = feather * (1.0 - smoothstep(0.0, 1.0, drop / (0.45 + 0.55 * veil)));
-    float clouds = clamp(0.5 * curtain + 0.32 * wisps, 0.0, 1.0) * smoothstep(under - 2.0 * soft, under, depth + 0.02);
-    // where it lands, while it pours: a denser plume
-    float land = exp(-length(p.xz - uEspShape.xy) / (0.035 + 0.22 * max(depth, 0.0)))
-      * (1.0 - smoothstep(0.0, uEspShape.z, depth)) * 0.55 * (1.0 - uEsp.w);
-    float c = 1.0 - (1.0 - band) * (1.0 - clouds) * (1.0 - land);
-    // after the pour the veils soften into a gradient under the band (the product photo's layers)
-    float grad = 1.0 - smoothstep(under - 0.03, under + 0.2, depth);
-    c = mix(c, max(band, 0.85 * grad + 0.25 * curtain * (1.0 - grad)), uEsp.w * 0.65);
+    float sink = age * 0.004;
+    // big slow folds (they sink with the ink), a curlier mid field for the billowing edges, and fine
+    // fibres combed along the helix
+    vec4 w0 = noise4(vec3(q.x * 2.2, p.y * 1.3 + sink, q.z * 2.2) + vec3(0.13, 0.4, 0.71));
+    vec4 w1 = noise4(vec3(q.x * 5.5, p.y * 3.2 + sink * 2.0, q.z * 5.5) + vec3(0.61, 0.2, 0.27));
+    float hz = -TWIST_MEAN * depth;
+    vec2 qh = vec2(cos(hz) * q.x - sin(hz) * q.z, sin(hz) * q.x + cos(hz) * q.z);
+    vec4 w2 = noise4(vec3(qh.x * 16.0, p.y * 3.0 + sink * 3.0, qh.y * 16.0) + vec3(0.37, 0.9, 0.05));
+    float fibre = 0.62 + 0.55 * w2.w;  // the settled wisps' (the ribbons comb their own)
+    // where the point is round the glass, the edges pushed about by the folds and the billows
+    float th = atan(q.x, q.z) + 0.38 * w0.x + 0.16 * w1.y;
+    float dw = depth + 0.05 * w0.y + 0.022 * w1.x;
+    float rr = length(p.xz);
+    float landA = atan(uEspShape.x, uEspShape.y);
+
+    float ribbons = 0.0;
+    float haze = 0.0;
+    // (the bound is made non-constant on purpose: fxc unrolls a constant loop, and seven inlined copies of
+    // this body doubled the program's cold compile; as a real loop it costs ~nothing to compile)
+    for (int k = 0; k < 7 + min(uSteps, 0); k++) {
+      vec4 rb = RIBBON[k];
+      float t = age - rb.x;
+      if (t <= 0.0) continue;
+      // its head sinks fast, then slows (ink loses its momentum); the deep ones take longer
+      float front = rb.z * H * (1.0 - exp(-t / (16.0 + 26.0 * rb.z)));
+      // (round 6) below its head or above the surface a ribbon adds nothing (tip or hang is 0, and its
+      // haze with them): skip the rest — exactly the same picture, less work
+      if (dw >= front + 0.025 || dw <= -0.01) continue;
+      vec4 rv = RVAR[k];
+      // the centre line: a helix that starts at the landing point, wandering a little off true
+      // the head billows (a mushroom cap) and hooks round; the stem behind it stays thin
+      float hd = (front - dw) / rv.x;
+      float head = exp(-hd * hd);
+      float phi = landA + rb.y + TWIST[k] * dw + CURL[k] * head + rv.y * sin(dw * rv.z + rv.w);
+      // the angle from the centre line, in −π..π (the same as atan(sin, cos) of it, without the trig)
+      float dA = mod(th - phi + PI, TAU) - PI;
+      float across = dA * max(rr, 0.05);
+      float stem = mix(0.55, 1.0, smoothstep(0.35 * front, front, dw));
+      float width = rb.w * (1.0 + t / 150.0) * (stem + 1.2 * head) * (0.7 + 0.6 * (0.5 + 0.5 * dot(w1, RMIX[k])));
+      float ac = across / width;
+      float body = exp(-ac * ac);
+      float tip = 1.0 - smoothstep(front - 0.05, front + 0.025, dw);
+      float hang = smoothstep(-0.01, 0.04, dw);
+      float dilute = mix(1.0, 0.6, smoothstep(30.0, 120.0, t));
+      float comb = 0.62 + 0.55 * dot(w2, RMIX[k].wzxy);
+      float c = body * tip * hang * dilute * comb * (0.8 + 0.5 * head);
+      ribbons = 1.0 - (1.0 - ribbons) * (1.0 - clamp(c, 0.0, 1.0));
+      // where a head has passed, a faint tint stays behind in the milk
+      haze = max(haze, 0.16 * tip * hang * smoothstep(0.0, 40.0, t) * exp(-abs(across) / (3.0 * width)));
+    }
+
+    // the bloom: where the stream lands, a cloud spreading under the surface, and the plume under it
+    // while it pours
+    float pour = 1.0 - uEsp.w;
+    float lr = length(p.xz - uEspShape.xy);
+    float bloomR = 0.05 + 0.2 * (1.0 - exp(-age / 22.0)) + 0.03 * w1.x;
+    float bloom = exp(-pow(lr / bloomR, 2.0)) * (1.0 - smoothstep(0.03, 0.13 + 0.05 * w0.z, depth));
+    float plume = exp(-lr / (0.02 + 0.12 * max(dw, 0.0))) * (1.0 - smoothstep(0.0, 0.35 * H, dw)) * 0.7;
+    // the layer that grows down from the top, its underside uneven and soft
+    float under = uEspShape.z * (1.0 + 0.35 * w0.x);
+    float band = 1.0 - smoothstep(under - 0.04, under + 0.05, dw);
+    float c = 1.0 - (1.0 - 0.95 * band) * (1.0 - ribbons) * (1.0 - 0.9 * bloom * pour) * (1.0 - plume * pour) * (1.0 - haze);
+
+    // settled: coffee in the upper half grading into the milk (the photo), marbled at the boundary by
+    // the folds, the ribbons left as a few wisps
+    float dn = dw / H + 0.09 * w1.y + 0.04 * w0.x;
+    float layered = 0.72 * (1.0 - smoothstep(0.32, 0.62, dn)) + 0.12 * (1.0 - smoothstep(0.0, 0.25, dn));
+    // the photo's marbling: paler streaks of milk folded through the lower coffee, combed by the swirl
+    float marble = smoothstep(0.15, 0.6, w2.x) * smoothstep(0.12, 0.3, dn) * (1.0 - smoothstep(0.5, 0.62, dn));
+    layered *= 1.0 - 0.4 * marble;
+    float settled = 1.0 - (1.0 - layered) * (1.0 - 0.55 * ribbons * fibre);
+    c = mix(c, settled, uEsp.w);
     return clamp(c, 0.0, 1.0) * uEsp.x * step(-0.012, depth);
   }
 
   // the colour at concentration c: milk → pale caramel → caramel → the deeper brown at the top
   // (linear albedo, sampled from the iced spanish latte's photo)
   vec3 espRamp(float c) {
-    vec3 col = mix(MILK_ALBEDO, vec3(0.6, 0.43, 0.26), smoothstep(0.0, 0.35, c));
-    col = mix(col, vec3(0.38, 0.23, 0.115), smoothstep(0.3, 0.7, c));
+    // (round 5: a little warmer, nearer the photo's caramel)
+    vec3 col = mix(MILK_ALBEDO, vec3(0.7, 0.44, 0.2), smoothstep(0.0, 0.35, c));
+    col = mix(col, vec3(0.46, 0.21, 0.06), smoothstep(0.3, 0.7, c));
     // (the deepest brown kept a little grey: saturated, the tone map pushed it toward red at the edges)
-    return mix(col, vec3(0.2, 0.115, 0.062), smoothstep(0.7, 1.0, c));
+    return mix(col, vec3(0.28, 0.13, 0.05), smoothstep(0.7, 1.0, c));
   }
 
   // what the eye sees looking into the drink at p0 along d: the clouds near the wall, and fainter the
@@ -234,7 +331,8 @@ const fragmentShader = /* glsl */ `
     float acc = 0.0;
     float wsum = 0.0;
     float w = 1.0;
-    for (int i = 0; i < uSteps; i++) {
+    int steps = uScreen < 0.5 ? min(uSteps, uBufSteps) : uSteps;
+    for (int i = 0; i < steps; i++) {
       float fi = float(i);
       acc += w * espresso(p0 + d * (0.004 + 0.016 * fi * fi));
       wsum += w;
@@ -298,13 +396,15 @@ const fragmentShader = /* glsl */ `
       float NdV = clamp(dot(N, V), 0.0, 1.0);
       // (once the espresso is in, the top is a fine caramel foam: less of a mirror than the milk was —
       // at the camera's grazing angle the cool back card otherwise turned the coffee's top grey)
-      float F = fresnelSchlick(NdV, 0.025) * (1.0 - 0.45 * uEsp.x);
+      float F = fresnelSchlick(NdV, 0.025) * (1.0 - 0.72 * uEsp.x);
       vec3 R = reflect(-V, N);
       vec3 irrS = milkIrradiance(N, V, 0.0);
       // the top a shade cooler and darker than its lit side (the studio's dark ceiling in it): the edge
       // between them reads as a liquid's volume; darker still so the wet reflections stand out
-      vec3 albedo = uEsp.x > 0.0 ? espRamp(cEsp) : MILK_ALBEDO * vec3(0.84, 0.88, 0.95);
-      vec3 body = albedo * irrS * 0.94;
+      // (coffee: the top a touch deeper than the side, as in the photo — it faces the top light, and lit as
+      // brightly as the milk was it read salmon)
+      vec3 albedo = uEsp.x > 0.0 ? espRamp(min(cEsp * 1.15, 1.0)) : MILK_ALBEDO * vec3(0.84, 0.88, 0.95);
+      vec3 body = albedo * irrS * (0.94 - 0.14 * uEsp.x);
       // a crisp mirror: the cards, and (light linking, as in a product shoot) two tall strip softboxes
       // behind the glass that light only the drink's top — two defined bars the ripples bend
       vec3 spec = studioEnv(R, 0.01);
@@ -330,6 +430,9 @@ const fragmentShader = /* glsl */ `
 
       vec3 cremaCol = vec3(0.54, 0.34, 0.16) * irrS;
       body = mix(body, cremaCol, crema);
+      // (a coffee top is a film of fine caramel foam: what it mirrors comes back warm, not the cool cards —
+      // the cool mirror over brown read mauve)
+      spec *= mix(vec3(1.0), vec3(1.0, 0.72, 0.46), uEsp.x);
       col = body * (1.0 - F) + spec * F + menCol * (0.35 + 0.65 * F);
       foamCol = mix(foamCol, cremaCol * 1.1, max(crema, smoothstep(0.4, 1.0, cEsp) * 0.6));
       col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.8);
@@ -351,6 +454,7 @@ export function Liquid() {
       fragmentShader,
       uniforms: sharedUniforms({
         uSteps: tier.uSteps,
+        uBufSteps: tier.uBufSteps,
         uEsp: drive.uEsp,
         uEspShape: drive.uEspShape,
         uDrink: drive.uDrink,

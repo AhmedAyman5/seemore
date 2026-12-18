@@ -1,6 +1,6 @@
 async (page) => {
   // Capture the pour's three reduced-motion / no-WebGL stills from the real
-  // real-time render (experiment/3d-pour). Not run by npm: it is a Playwright
+  // real-time render. Not run by npm: it is a Playwright
   // function — run it with Playwright MCP's `browser_run_code` (`filename`: this file) or call it
   // with any Playwright `page` — against the dev server (it needs `?still`,
   // which only the dev build reads: no vignette, no grain).

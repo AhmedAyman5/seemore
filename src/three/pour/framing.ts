@@ -35,6 +35,11 @@ export type Framing = {
   maxWidth: number;
   /** where the rim's top sits: share of the screen's height from the top (the clean backdrop above it) */
   top: number;
+  /**
+   * (round 5) landscape screens (desktop, landscape phones): a bigger glass. Blended in by the screen's
+   * aspect (`landscapeAt`), so a resize grows or shrinks it smoothly — never a jump at a breakpoint.
+   */
+  landscape?: { height: number; top: number };
 };
 
 export const FRAMINGS: Record<FramingId, Framing> = {
@@ -44,8 +49,20 @@ export const FRAMINGS: Record<FramingId, Framing> = {
   B: { el: 10, tilt: 1, fov: 26, height: 0.47, maxWidth: 0.58, top: 0.37 },
   // C: a product photographer's shift lens — the camera a little higher and level, the frame shifted down:
   // the glass's verticals stay straight, the drink's surface shows, the glass sits a little low
-  C: { el: 15, tilt: 0, fov: 24, height: 0.48, maxWidth: 0.58, top: 0.32 },
+  // (round 5) on landscape screens the glass is ~60% of the height (65% at the espresso's push), its rim
+  // 23.5% from the top (≥ 22% with the drift): still clean backdrop above it, the base and its shadow
+  // clear of the bottom edge
+  C: { el: 15, tilt: 0, fov: 24, height: 0.48, maxWidth: 0.58, top: 0.32, landscape: { height: 0.6, top: 0.235 } },
 };
+
+/** a smoothstep of the screen's aspect across [a, b] */
+function smoothAspect(aspect: number, a: number, b: number) {
+  const t = Math.min(1, Math.max(0, (aspect - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** 0 → 1: how much of the framing's landscape size a screen of this aspect gets (≤ 1.05 none, ≥ 1.3 all of it) */
+export const landscapeAt = (aspect: number) => smoothAspect(aspect, 1.05, 1.3);
 
 /** the framing the page uses (source-assets/reference/pour-3d/PROGRESS.md, round 4) */
 export const FRAMING: FramingId = "C";
@@ -247,14 +264,20 @@ function wideAt(s: number, aspect: number, out: Wide): Wide {
   const el = (f.el + life.el) * DEG;
   const yaw = az;
   const pitch = -el * f.tilt;
-  const height = f.height * life.push;
+  // portrait → landscape: the glass grows and rises (blended by the aspect, no breakpoint)
+  const wide = f.landscape ? landscapeAt(aspect) : 0;
+  const baseHeight = f.landscape ? mix(f.height, f.landscape.height, wide) : f.height;
+  const baseTop = f.landscape ? mix(f.top, f.landscape.top, wide) : f.top;
+  const height = baseHeight * life.push;
   const maxWidth = f.maxWidth * life.push;
-  const top = f.top - life.drift;
+  const top = baseTop - life.drift;
   const pair = inOut(span(s, CAMEO_FROM, CAMEO_TO), 2.2);
   solveShot(GLASS_POINTS, az, el, yaw, pitch, f.fov, aspect, height, maxWidth, top, shotA);
   if (pair > 0) {
     // the GOAT beside the glass: the pair in frame, its top where the rim was, a little lower
-    solveShot(PAIR_POINTS, az, el, yaw, pitch, f.fov, aspect, f.height * 0.96, aspect < 1 ? 0.82 : 0.62, top + 0.02, shotB);
+    // (its width cap eases from portrait to landscape: no jump at aspect 1)
+    const pairWidth = mix(0.82, 0.62, smoothAspect(aspect, 0.9, 1.1));
+    solveShot(PAIR_POINTS, az, el, yaw, pitch, f.fov, aspect, baseHeight * 0.96, pairWidth, top + 0.02, shotB);
     shotA.dist = mix(shotA.dist, shotB.dist, pair);
     shotA.shiftX = mix(shotA.shiftX, shotB.shiftX, pair);
     shotA.shiftY = mix(shotA.shiftY, shotB.shiftY, pair);

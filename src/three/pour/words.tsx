@@ -1,4 +1,4 @@
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -8,7 +8,7 @@ import { wordSlideAt } from "./choreo";
 import { applyCameraPose, cameraPoseAt, newCameraPose } from "./framing";
 import { GLASS } from "./glass-shape";
 import { OUTPUT, rawMaterial, SHARED_PARS } from "./glsl";
-import { REFRACT_LAYER, sharedUniforms } from "./shared";
+import { REFRACT_LAYER, sharedUniforms, viewBox } from "./shared";
 
 // The beat words, drawn in the studio: big CS Lamont standing on the back
 // wall behind the glass, over its rim — like a masthead behind a cover's
@@ -191,7 +191,6 @@ export function Words({ atlasWidth }: { atlasWidth: number }) {
 }
 
 function WordsInWall({ atlasWidth }: { atlasWidth: number }) {
-  const size = useThree((s) => s.size);
   const groupRef = useRef<THREE.Group>(null);
   const atlas = useMemo(() => buildAtlas(atlasWidth), [atlasWidth]);
   const words = useMemo<WordMesh[]>(() => {
@@ -228,22 +227,28 @@ function WordsInWall({ atlasWidth }: { atlasWidth: number }) {
     [atlas, words],
   );
 
-  // place the words for this screen's aspect (on mount and on real resizes)
-  useEffect(() => {
-    const aspect = size.width / Math.max(1, size.height);
-    const fits = placeWords(aspect, atlas.rows, atlas.width / atlas.rowH);
-    for (const w of words) {
-      const fit = fits.get(w.id);
-      if (!fit) continue;
-      w.mesh.position.set(fit.x, fit.y, fit.z);
-      w.mesh.scale.set(fit.width, fit.height, 1);
-    }
-  }, [size.width, size.height, words, atlas]);
+  // the aspect the words were placed for: placed again when the View's box changes (a real resize or a
+  // rotation). (Round 5: this read useThree's size, which inside drei's View portal is not updated on a
+  // resize — after one the words kept the old screen's layout, too big or too small.)
+  const placedFor = useRef(0);
 
   // per frame through the group's ref (the memo's objects are React's to keep, not ours to mutate)
   useFrame(() => {
     const group = groupRef.current;
     if (!group) return;
+    if (viewBox.height > 0) {
+      const aspect = viewBox.width / viewBox.height;
+      if (Math.abs(aspect - placedFor.current) > 1e-3) {
+        placedFor.current = aspect;
+        const fits = placeWords(aspect, atlas.rows, atlas.width / atlas.rowH);
+        for (const child of group.children) {
+          const fit = fits.get(child.userData.word as PourBeatId);
+          if (!fit) continue;
+          child.position.set(fit.x, fit.y, fit.z);
+          child.scale.set(fit.width, fit.height, 1);
+        }
+      }
+    }
     const s = pourView.s;
     for (const child of group.children) {
       const id = child.userData.word as PourBeatId | undefined;

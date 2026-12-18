@@ -56,11 +56,12 @@ export const drive = {
   uIceDim: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, -1)) },
   /** the espresso in the drink: x presence 0..1, y svh since it landed, z swirl (rad), w settle 0..1 (after the pour) */
   uEsp: { value: new THREE.Vector4(0, 0, 0, 0) },
-  /** xy where it lands (local xz), z how deep its clouds have reached below the surface, w the dark layer's depth */
+  /** xy where it lands (local xz), z the caramel layer's depth under the surface, w the drink's height (level − floor) */
   uEspShape: { value: new THREE.Vector4(0, 0, 0, 0) },
+  /** 0..1: how much of the drink round the floating ice is coffee (the ice takes its colour) */
+  uCoffee: { value: 0 },
 };
 
-/** render targets the scene owns (the precompile binds the buffer once) */
 /**
  * The quality tier, as uniforms (round 4): every material reads these same
  * objects, the scene writes them when the tier changes — stepping down never
@@ -73,14 +74,51 @@ export const tier = {
   uCA: { value: 0 },
   /** samples along the eye's ray into the drink: low 2, mid 3, high 4 */
   uSteps: { value: 4 },
+  /** ...and into the refraction buffer, where the drink is only seen through the glass's thick edges, blurred */
+  uBufSteps: { value: 2 },
 };
 
+/** render targets the scene owns (the precompile binds the buffer once) */
 export const targets = {
   refraction: null as THREE.WebGLRenderTarget | null,
+  /** mid/high: the studio, drawn once a frame at the buffer's size (refraction.tsx) */
+  studio: null as THREE.WebGLRenderTarget | null,
+  /** its size, as a share of the drawing buffer, phones and desktop alike (refraction.tsx `bufferSize`
+   * caps it). Round 6: desktop 0.6 → 0.5, the same look and a third fewer pixels in the pass */
+  scale: 0.5,
 };
+
+/** the targets' longest side never passes this: a DPR 2 desktop would otherwise pay for 1440 × 900 */
+const MAX_SIDE = 1024;
+
+/** the targets' size for a drawing buffer (`scale` of it, capped): the passes and the precompile agree */
+export function bufferSize(drawing: THREE.Vector2, scale: number, out: THREE.Vector2) {
+  const k = Math.min(scale, MAX_SIDE / Math.max(drawing.x, drawing.y, 1));
+  return out.set(Math.max(2, Math.round(drawing.x * k)), Math.max(2, Math.round(drawing.y * k)));
+}
+
+/** the pour View's box on screen as the scene measured it this frame (pour-scene.tsx, priority −1) */
+export const viewBox = { width: 0, height: 0 };
 
 /** layer of everything the refraction buffer sees (the main pass sees layer 0 as usual) */
 export const REFRACT_LAYER = 1;
+/** mid/high: the studio's own layer — only its half-size target's pass draws it (studio.tsx, refraction.tsx) */
+export const STUDIO_LAYER = 2;
+
+/** mid/high: the studio's picture this frame (refraction.tsx draws it, studio.tsx `StudioImage` shows it) */
+export const studioMap = { value: null as THREE.Texture | null };
+
+const viewport = new THREE.Vector4();
+/**
+ * onBeforeRender for the first meshes the View draws (the lens mask, the studio): the View has just set
+ * its viewport, and the shaders that sample a screen-space buffer need it. Only on screen — inside a
+ * render target the viewport is the target's.
+ */
+export function captureViewport(gl: THREE.WebGLRenderer) {
+  if (gl.getRenderTarget() !== null) return;
+  gl.getCurrentViewport(viewport);
+  shared.uViewport.value.copy(viewport);
+}
 
 export function sharedUniforms<T extends Record<string, THREE.IUniform>>(own: T) {
   return { ...own, ...shared };

@@ -64,6 +64,7 @@ const iceFragment = /* glsl */ `
   uniform float uHasRefraction;
   uniform mat4 uViewProj;
   uniform vec4 uDrink;   // x: the drink's level (world y; the glass turns about y only)
+  uniform float uCoffee; // 0..1: the drink round the ice is coffee (light reaching the ice through it is amber)
   varying vec3 vPos;
   varying vec3 vNrm;
   varying vec3 vObj;
@@ -106,7 +107,7 @@ const iceFragment = /* glsl */ `
     if (uHasRefraction < 1.0) {
       // low: no buffer — the drink's lit milk below, the studio's cards elsewhere (blended while the
       // tier changes on screen)
-      vec3 low = drink ? vec3(0.66, 0.635, 0.59) * (0.35 + 0.65 * uLights.x) : studioEnv(d, rough) * 0.8;
+      vec3 low = drink ? mix(vec3(0.66, 0.635, 0.59), vec3(0.42, 0.25, 0.12), uCoffee) * (0.35 + 0.65 * uLights.x) : studioEnv(d, rough) * 0.8;
       col = mix(low, col, uHasRefraction);
     }
     return col;
@@ -197,6 +198,8 @@ const iceFragment = /* glsl */ `
     }
     // light scattered inside (the core, the bubbles): the studio's key and top, a little cool
     vec3 lightIn = vec3(0.88, 0.94, 1.0) * (0.04 + 0.5 * uLights.x + 0.26 * uLights.z + 0.08 * uLights.w);
+    // in an iced latte the light that reaches the ice has come through the coffee: its heart glows amber
+    lightIn *= mix(vec3(1.0), vec3(0.95, 0.62, 0.34), 0.75 * uCoffee);
 
     // ---- a crack (in about half the cubes): a sheet inside that mirrors the cards
     float crack = 0.0;
@@ -303,7 +306,7 @@ export function Ice() {
     const material = rawMaterial({
       vertexShader: iceVertex,
       fragmentShader: iceFragment,
-      uniforms: sharedUniforms({ uHasRefraction: tier.uHasRefraction, uViewProj: drive.uViewProj, uDrink: drive.uDrink }),
+      uniforms: sharedUniforms({ uHasRefraction: tier.uHasRefraction, uViewProj: drive.uViewProj, uDrink: drive.uDrink, uCoffee: drive.uCoffee }),
     });
     material.name = "pour-ice";
 

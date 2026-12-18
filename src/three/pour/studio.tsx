@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 import { GLASS } from "./glass-shape";
 import { NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
-import { drive, REFRACT_LAYER, sharedUniforms } from "./shared";
+import { captureViewport, drive, REFRACT_LAYER, sharedUniforms, STUDIO_LAYER, studioMap } from "./shared";
 
 // The seamless sweep: a floor that curves up into the back wall, deep brand
 // navy where the light pools behind the glass, falling to near-black at the
@@ -157,34 +157,39 @@ const fragmentShader = /* glsl */ `
     // the floor: shadow, contact, caustic, then a lacquer reflection on top
     if (floorness > 0.0) {
       vec2 p = vPos.xz;
-      // the key throws the shadow back and to the right
-      vec2 axis = normalize(-KEY_DIR.xz);
-      vec2 side = vec2(-axis.y, axis.x);
-      float along = dot(p, axis);
-      float across = dot(p, side);
-      float len = 1.75;
-      float halfW = mix(R0, R1, clamp(along / len, 0.0, 1.0)) * 0.92 + along * 0.12;
-      float pen = 0.05 + along * 0.22;
-      float shadow = (1.0 - smoothstep(halfW - pen, halfW + pen, abs(across)))
-        * smoothstep(-R0 * 0.6, R0 * 0.3, along)
-        * (1.0 - smoothstep(len * 0.35, len, along));
       float r = length(p);
-      float contact = exp(-pow(max(r - R0, 0.0) / 0.045, 2.0)) * step(R0 * 0.9, r);
-      float occl = clamp(shadow * uShadow.x * uLights.x + contact * 0.55 * uLights.w, 0.0, 0.92);
-      col *= 1.0 - occl * floorness;
+      float occl = 0.0;
+      // (round 6) the shadow, the contact and the caustic all live within 2 of the glass: the rest of
+      // the floor skips them (a branch over large, coherent regions — the same pixels, less work)
+      if (r < 2.0) {
+        // the key throws the shadow back and to the right
+        vec2 axis = normalize(-KEY_DIR.xz);
+        vec2 side = vec2(-axis.y, axis.x);
+        float along = dot(p, axis);
+        float across = dot(p, side);
+        float len = 1.75;
+        float halfW = mix(R0, R1, clamp(along / len, 0.0, 1.0)) * 0.92 + along * 0.12;
+        float pen = 0.05 + along * 0.22;
+        float shadow = (1.0 - smoothstep(halfW - pen, halfW + pen, abs(across)))
+          * smoothstep(-R0 * 0.6, R0 * 0.3, along)
+          * (1.0 - smoothstep(len * 0.35, len, along));
+        float contact = exp(-pow(max(r - R0, 0.0) / 0.045, 2.0)) * step(R0 * 0.9, r);
+        occl = clamp(shadow * uShadow.x * uLights.x + contact * 0.55 * uLights.w, 0.0, 0.92);
+        col *= 1.0 - occl * floorness;
 
-      // the caustic: the glass is a lens — light focused inside its shadow. A clear cylinder throws a
-      // sharp-edged teardrop, brightest along its rim (the caustic curve) and its focal line
-      float ca = (along - 0.6) / 0.34;
-      float cw = 0.045 + 0.06 * clamp(along, 0.0, 1.5);
-      float q = length(vec2(across / cw, ca));
-      float inside = 1.0 - smoothstep(0.86, 1.0, q);
-      float rim = smoothstep(0.6, 0.93, q) * inside;
-      float focal = exp(-pow(across / (cw * 0.16), 2.0)) * smoothstep(1.0, 0.2, abs(ca + 0.25));
-      float caustic = inside * (0.22 + 0.9 * rim + 0.85 * focal) * smoothstep(1.0, -0.4, ca);
-      // a moving network of light (the liquid's surface), only once there is a surface
-      float net = 0.75 + 0.5 * gnoise(vec3(p * 9.0, uS * 0.05)) * uShadow.w;
-      col += uCaustic * caustic * uShadow.y * uLights.x * net * floorness;
+        // the caustic: the glass is a lens, but the key is a big soft box — what it focuses into the
+        // shadow is a soft pool of light shaped like the glass's own footprint drawn out along the
+        // shadow, brightest just past the base and fading out with it. No hard rim, no focal line
+        // (round 6: the crisp teardrop of a point light read as a spoon lying beside the glass)
+        float pw = halfW * 0.58;
+        float pool = exp(-(across * across) / (pw * pw))
+          * smoothstep(R0 * 0.5, R0 * 1.7, along)
+          * (1.0 - smoothstep(len * 0.14, len * 0.72, along));
+        float caustic = pool * 0.34;
+        // a moving network of light (the liquid's surface), only once there is a surface
+        float net = 0.75 + 0.5 * gnoise(vec3(p * 9.0, uS * 0.05)) * uShadow.w;
+        col += uCaustic * caustic * uShadow.y * uLights.x * net * floorness;
+      }
 
       // lacquer: the rim strips, the top light, and the glass column
       vec3 R = reflect(-V, N);
@@ -199,7 +204,13 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-export function Studio() {
+/**
+ * mid/high (round 6): the studio is a smooth, low-frequency picture, so it is drawn once a frame at the
+ * refraction buffer's size into its own half-float target (refraction.tsx) — never at full size on screen,
+ * never twice. `StudioImage` then lays that picture on the screen (upsampled, tone mapped and dithered
+ * at full size: no bands) and into the refraction buffer (a copy). Low: no targets, drawn directly.
+ */
+export function Studio({ buffered }: { buffered: boolean }) {
   const studio = useMemo(() => {
     const geometry = sweepGeometry();
     const uniforms = sharedUniforms({
@@ -226,7 +237,57 @@ export function Studio() {
       material={studio.material}
       frustumCulled={false}
       renderOrder={-10}
+      // buffered: only its own target's pass sees it (STUDIO_LAYER); low: the screen draws it
+      onUpdate={(m) => m.layers.set(buffered ? STUDIO_LAYER : 0)}
+      onBeforeRender={captureViewport}
+    />
+  );
+}
+
+const imageVertex = /* glsl */ `
+  in vec3 position;
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const imageFragment = /* glsl */ `
+  ${SHARED_PARS}
+  uniform sampler2D uStudio;
+  ${OUTPUT}
+  void main() {
+    // on screen: where this pixel is in the View; in the refraction buffer: the same size, pixel for pixel
+    vec2 uv = uScreen > 0.5 ? (gl_FragCoord.xy - uViewport.xy) / uViewport.zw : gl_FragCoord.xy / vec2(textureSize(uStudio, 0));
+    gl_FragColor = pourOut(textureLod(uStudio, uv, 0.0).rgb, 1.0);
+  }
+`;
+
+/** one triangle over the whole View (shared by every mount, never disposed) */
+const cover = new THREE.BufferGeometry();
+cover.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+
+/** mid/high: the studio's picture (drawn by refraction.tsx's first pass), on screen and in the buffer */
+export function StudioImage() {
+  const material = useMemo(() => {
+    const m = rawMaterial({
+      vertexShader: imageVertex,
+      fragmentShader: imageFragment,
+      uniforms: sharedUniforms({ uStudio: studioMap }),
+      // behind everything (the studio never hid anything); depth-tested, so the dive's lens mask holds
+      depthWrite: false,
+    });
+    m.name = "pour-studio-image";
+    return m;
+  }, []);
+  useEffect(() => () => material.dispose(), [material]);
+  return (
+    <mesh
+      geometry={cover}
+      material={material}
+      frustumCulled={false}
+      renderOrder={-10}
       onUpdate={(m) => m.layers.enable(REFRACT_LAYER)}
+      onBeforeRender={captureViewport}
     />
   );
 }

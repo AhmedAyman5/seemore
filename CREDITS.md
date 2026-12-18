@@ -26,6 +26,12 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | hero posters (the hero's first frame) | `scripts/blender/render_hero_poster.py` → `source-assets/posters/hero-goat-{stack,split}.png` → `public/assets/posters/hero-goat-*.{avif,webp}` | rendered for seemore by script | built for seemore (Cycles render of the GOAT model below) | original work for the client | same camera, light cards and tone mapping as the WebGL stage (`src/three/stage-rig.json`); no HDRI or other external asset |
 | seemore GOAT figurine | `scripts/blender/build_goat.py` → `source-assets/models/goat.blend`, `public/assets/models/goat.glb`, `public/assets/models/goat-mobile.glb` | original model built by script for seemore, references: client figurine photo | built for seemore by script (no imported or traced meshes) | original work for the client | references only looked at: `source-assets/brand/goat-figurine.png` and the reconstruction screenshots in `source-assets/reference/goat/`. The base and cup wordmark is the client's own `seemore-wordmark.svg`, extruded. Review renders are in `source-assets/reference/goat-renders/` |
 
+## Rendered for seemore
+
+| Asset | File(s) | Source URL | Author | License | Notes |
+| ----- | ------- | ---------- | ------ | ------- | ----- |
+| the pour's stills (ice, milk, espresso; phone + desktop) | `scripts/pour-stills-capture.js` → `source-assets/reference/pour-3d/stills/*.png` → `public/assets/pour/stills/*.{avif,webp}` | captured from the page's own real-time pour (`src/three/pour/`) | built for seemore | original work for the client | reduced-motion and no-WebGL frames; no stock footage or external asset. The pour's first version used Pexels clips — those rows live in git history (commit `6f6f826`) with that version; nothing of it ships |
+
 ## Libraries
 
 | Asset | File(s) | Source URL | Author | License | Notes |
@@ -34,7 +40,7 @@ One row per asset, component or library beyond the base stack (Vite, React, Type
 | @gsap/react | `@gsap/react` | https://github.com/greensock/react | GreenSock / Webflow | GSAP Standard license | `useGSAP` hook |
 | Lenis | `lenis` | https://github.com/darkroomengineering/lenis | darkroom.engineering | MIT | smooth wheel scroll |
 | Motion | `motion` | https://motion.dev | Matt Perry | MIT | component UI motion |
-| sharp (dev) | `sharp` | https://sharp.pixelplumbing.com | Lovell Fuller | Apache-2.0 | `scripts/images.mjs`; not shipped |
+| sharp (dev) | `sharp` | https://sharp.pixelplumbing.com | Lovell Fuller | Apache-2.0 | `scripts/images.mjs`, `scripts/pour-stills.mjs`; not shipped |
 | fontTools + brotli (build, Python) | `scripts/fonts.py` | https://github.com/fonttools/fonttools | fontTools authors | MIT | font subsetting, not shipped |
 | @gltf-transform/cli 4.5 (dev) | `@gltf-transform/cli` | https://gltf-transform.dev | Don McCurdy | MIT | optimizes (meshopt + quantization), validates and inspects the goat GLBs; not shipped |
 | Blender 4.5 LTS (build tool) | `scripts/blender/*.py` | https://www.blender.org | Blender Foundation | GPL-2.0-or-later (the app; models made with it belong to their author) | builds and renders the goat headless; not shipped, not a project dependency |

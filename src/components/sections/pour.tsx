@@ -277,6 +277,8 @@ function PourStill({ beat, className }: { beat: PourBeatId; className: string })
 }
 
 const payoffPhoto = productImages["iced-spanish-latte"][0];
+/** "140 egp" from menu.ts, set as the menu sets a price: the amount, then a smaller unit (read as one) */
+const [amount, unit] = formatPrice(drink.price).split("\u00a0");
 
 /**
  * The real drink: its photo (≤ 240 CSS px), its menu category, name and price.
@@ -307,7 +309,11 @@ function PourPayoff({ armed = true }: { armed?: boolean }) {
         </p>
       </div>
       <h3 className="pour-payoff-name">{drink.name}</h3>
-      <p className="pour-payoff-price price">{formatPrice(drink.price)}</p>
+      <p className="pour-payoff-price price">
+        <span>{amount}</span>
+        {"\u00a0"}
+        <span className="pour-payoff-unit">{unit}</span>
+      </p>
     </div>
   );
 }

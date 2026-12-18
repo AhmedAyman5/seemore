@@ -1,4 +1,4 @@
-# the pour — real-time 3D (branch `experiment/3d-pour`)
+# the pour — real-time 3D
 
 Living log. A fresh session must be able to continue from this file alone.
 Rules: never switch branches, never commit or push; Playwright on localhost only; build + lint pass at the end of every milestone.
@@ -6,7 +6,7 @@ Rules: never switch branches, never commit or push; Playwright on localhost only
 ## Goal
 
 Scene 2 as real-time 3D inside the one WebGL canvas: an iced spanish latte built in front of the visitor —
-empty glass → ice → milk → espresso marbling → finished drink, GOAT cameo, then main's DOM payoff.
+empty glass → ice → milk → espresso marbling → finished drink, GOAT cameo, then the DOM payoff.
 Apple product page / top drinks-commercial look. No video, no frame sequences, no pre-rendered images in the scene.
 
 ## Art direction
@@ -461,3 +461,223 @@ Weak spots left (honest):
 - Ice above the drink's surface refracts an approximation (the surface plane's flat milk tone on low).
 - The 2 → 1 step can still cost one frame (34–89 ms at 4× CPU), from the DPR + finish change, not the pour.
 - A pour that starts on low never gets the refraction buffer later in the same visit (a step up keeps the analytic glass).
+
+## Round 5 — espresso and desktop size
+
+Round 4 approved (framing C, speed, compile). Two things before merging into `main`: the espresso as the money shot,
+and a bigger glass on desktop. Everything else kept as it was.
+
+### The espresso (`liquid.tsx` `espresso()`, `drink.ts`)
+
+Round 3–4's ink field read as soft blobs. Now one concentration field c(p), integrated along the refracted view ray as
+before (`espAlong`, `tier.uSteps` 2 / 3 / 4 samples), built from:
+- **bloom**: where the stream lands (`uEspShape.xy`), a cloud just under the surface that grows over ~20 svh of scroll;
+- **plume**: a narrow column under the landing that fades with depth, while the stream runs;
+- **7 ribbons** (`RIBBON`, `TWIST`, `CURL` tables): each starts at its own scroll age, sinks with an easing front, and
+  turns as a helix as it descends (its angle = landing angle + offset + twist × depth). Each has a thin stem, a
+  billowing head that hooks (curl) and widens, translucent overlaps (screen blend), and a faint haze around it.
+  Edges, width and fibres come from the shared 32³ noise volume (3 taps, one of them in helix-aligned coordinates, so
+  the fibres follow the turn). The whole field turns slowly with scroll (`uEsp.z`).
+- **the caramel layer** (`uEspShape.z`): a noisy band under the surface that thickens with the amount poured.
+- **the settle** (s 450 → 515, `uEsp.w`): the field blends into the product photo's layering: coffee in roughly the
+  upper half, grading into milk with marbling at the transition, and the ribbons left as a few wisps. It completes
+  before the cameo pull-back (506–566), so the GOAT stands next to the finished drink.
+
+Colour: `espRamp` is warmer and more saturated (milk → caramel 0.70/0.44/0.20 → coffee 0.46/0.21/0.06 → dark
+0.28/0.13/0.05). The top surface first read salmon, then mauve: its albedo now takes the ramp a little deeper, the
+navy studio's mirror (Fresnel) is cut by 72% on coffee and the reflection is tinted warm. The ice reads the drink
+around it (`shared.uCoffee`): amber light through the cubes on mid/high, a coffee tint on low.
+
+Pure function of `s` as before (no clock); scrolling back un-pours. Low tier: 2 samples, the same field, the swirl
+clearly visible (checked at 360 and 1440).
+
+Compile: the 7-ribbon loop, unrolled by fxc (ANGLE D3D), took the liquid from 478 to 992–1198 ms cold. Its bound is
+now `7 + min(uSteps, 0)` (a non-constant bound fxc cannot unroll): back to ~430 ms. Still 11 pour programs (17
+page-wide, 15 on low).
+
+### The desktop glass (`framing.ts`)
+
+Framing C got a `landscape` size: `height 0.6` of the viewport (0.65 at the espresso push), `top 0.235` (rim ≥ 22%
+below the top edge with the drift). It is blended by aspect (`landscapeAt`, smoothstep 1.05 → 1.3), so a resize or
+rotation moves the camera continuously, no jump. Phones in portrait are unchanged (aspect < 1.05). Landscape phones
+(740×360) get the same shares. The distance solver keeps the whole glass, base and shadow on screen, and ice and
+streams still enter from the top edge (`topEdgeY`). The cameo pair's width share was a hard switch at aspect 1
+(0.82 / 0.62): now blended over 0.9 → 1.1. The 3D words were checked at every size (360, 390, 768, 1280×720, 1440,
+740×360): inside the frame, with margins.
+
+### The round-4 478 ms frame
+
+Not reproduced in 15 cold mid-tier runs (phone 360, 4× CPU, continuous scrub 0 → 700). Found instead:
+- at `live` none of the pour's 4 textures (noise, refraction buffer, words atlas, the glass print) were on the GPU,
+  and every mesh's buffers went up on its first draw: 20 → 25 geometries in the dive, → 32 at the cameo (the GOAT's
+  buffers, the likeliest cause of round 4's long frame in the finish). The dive start had 70–123 ms frames in 4 of 5
+  runs.
+- Fix: a warm-up after the program checks, in idle time before `live`: `initTexture` per texture (one per task),
+  the refraction buffer allocated at the size its pass uses (`initRenderTarget`), then one draw of the whole scene
+  (all shown, no culling) into a 4×4 target. After it, everything is on the GPU at `live` (8 textures, 34
+  geometries, nothing new by the cameo) and no new program is created. Cost: 35–39 ms cold, before `live`.
+- After the fix, 5 cold runs on a fresh browser: mean 56.6–58.6 fps over the whole scrub, worst frame 67 ms (once
+  in the dive start, once at the ice, once mid-espresso), no long frame at the cameo or the finish.
+- On a browser that had run ~100 contexts, every number doubled (compile 1.1 s, long tasks everywhere,
+  including on round 4's code in an A/B). Measure on a fresh browser.
+
+### Bugs found and fixed
+
+- **Stale frame over the payoff**: drei's View draws with `autoClear` off, and a hidden scene issues no GL call, so
+  the last pour frame (the GOAT's cameo) could stay on the canvas over the cream payoff after a fast jump
+  (reproduced at 1440 after a reload). The frame the pour stops drawing now clears the canvas once. Round 2's
+  "scrub catching up" frame was probably this.
+- **3D words after a resize**: they were placed from `useThree`'s size, which inside drei's View portal is not
+  updated on a resize, so after one they kept the old screen's layout (too big on 390 after 768). They now place
+  themselves for the View's own box (`shared.viewBox`, measured in the hero on mount and on resize, and each pour
+  frame), and match a fresh load at every size.
+
+### Numbers
+
+Compile (Iris Xe / ANGLE D3D11, dev server; the machine measured slower today than in round 4, so the baseline was
+re-measured with round 4's liquid and ice swapped in):
+| | round 4 code, today | round 5 |
+| --- | --- | --- |
+| per program, serial, cold, 5-run medians, total | 1990 ms (liquid 478, ice 693) | 1978 ms (liquid 430, ice 620) |
+| in-page `?cold` precompile, parallel | 530 / 584 / 622 / 612 | programs 552–583 (+ warm-up 35–39) |
+| intro end (Esc) → `live`, cold | 1.21–1.32 s | 1.27–1.30 s |
+
+Per program (round 5): studio 97 · mask 4 · overlay 39 · glass 350 · words 13 · ice 620 (bimodal 243 / 613–681) ·
+drops 93 · liquid 430 · streams 107 · goat 211 · goat shadow 14. Production preview (`vite preview`, browser
+cache warm): 288 ms (360) / 313 ms (1440) to `live`.
+
+FPS (mean per beat, 3 s scrub, headless Chromium, frame ceiling ~57):
+| run | hero | dive | reveal | ice | milk | espresso | finish |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| desktop 1440 high, round 5 (2 runs) | 60.5 / 60.4 | 54.6 / 54.8 | 56.5 / 54.5 | 55.3 / 53.6 | 55.0 / 53.4 | 56.8 / 55.4 | 54.5 / 53.6 |
+| desktop 1440 high, round 4's glass size (A/B, 2 runs) | 60.3 / 60.4 | 52.5 / 54.1 | 56.5 / 56.4 | 56.3 / 55.4 | 54.5 / 53.6 | 58.1 / 56.2 | 54.4 / 55.3 |
+| phone 360 4× auto, DPR 2 → 1.5 | 60.4 | 58.6 | 59.2 | 59.9 | 60.1 | **56.0** | 55.2 |
+| phone 360 4× high, DPR 2 → 1.5 | 60.5 | 60.0 | 59.4 | 59.8 | 60.1 | 53.4 | 54.6 |
+| phone 360 4× auto, DPR 1 | 59.9 | 60.0 | 60.1 | 59.4 | 60.2 | 60.1 | 60.2 |
+| phone 360 4× mid, DPR 1 | 60.4 | 59.9 | 60.0 | 59.4 | 60.1 | 60.2 | 60.2 |
+| phone 360 4× low, DPR 1 | 60.6 | 60.2 | 59.9 | 59.6 | 60.2 | 60.2 | 60.2 |
+
+A fresh browser; its ceiling here is 60 (round 4's ~56–57 was a long-running browser, which hid the gap below).
+Worst frames: phone 67 ms once at s 144 (an ice cube's first contact, auto), otherwise ≤ 50 ms; desktop ≤ 35 ms.
+Draw calls 26, triangles 73,385 (desktop) / 54,799 (phone GLB); programs 17 (low 15). Desktop runs ~4–6 fps under
+the ceiling (p95 33 ms: a missed vsync every few frames) in every beat, the dive included, and the A/B with
+round 4's glass size measures the same: the cost of the whole scene at 1440×900 on this Iris Xe, not of the bigger
+glass or the espresso. Laptop on AC power.
+
+Bytes: pour chunk 98.22 KB / 35.37 KB gz → 104.05 KB / 37.54 KB gz (the ribbon field, the warm-up). Initial JS
+unchanged: 411.20 KB / 138.84 KB gz; CSS 7.89 KB gz. Stills re-captured (the finish changed; the desktop glass is
+bigger) — phone avif / webp, desktop avif / webp: ice 9.8 / 15.5, 9.6 / 16.0 · milk 9.1 / 14.2, 9.0 / 14.8 ·
+espresso 11.6 / 17.1, 10.9 / 17.0 KB.
+
+Checks: strips of every beat at 360, 390, 1440 and 740×360 (re-shot after the stale-frame fix); espresso sequences
+at 390 and 1440; finished glass vs photo at 390 and 1440; 768 looked at; low tier at 360 / 1440; reduced motion
+(390: stills stacked, payoff, no canvas work, no errors); no WebGL (1440: no canvas, each beat's still, the payoff,
+only the `[stage] falling back` warning); resize matrix mid-pour 1440 → 768×1024 → 390 → 740×360 → 360 → 1280×720 →
+1440 (s 250.0 → 250.2, drawing throughout, framing and words re-solved); production preview at 360 and 1440;
+console clean apart from R3F's own `THREE.Clock` warning.
+
+Sheets:
+- `round-5-strips-portrait.webp` — every beat at 360×740 and 390×844
+- `round-5-strips-landscape.webp` — every beat at 1440×900 and 740×360
+- `round-5-espresso-sequence.webp` — s 338 → 500 at 390 and 1440
+- `round-5-finished-vs-photo.webp` — s 505 next to `iced-spanish-latte.png`, as served (finish on) and without it
+
+Weak spots left (honest):
+- Next to the photo, our milk is a little greyer and the glass's reflections bluer: the navy studio lights it, the
+  photo is on white. The vignette darkens the served frame further. The cream curtain and the real photo follow
+  within a second, so the handover reads, but it is not a match to the pixel.
+- The ribbons are a procedural field, not a simulation: up close at 1440 a sharp eye can see they repeat a family of
+  shapes; at the framing-C distance they read as ink.
+- Desktop 1440 high is not at the frame ceiling: 53–57 fps with a missed vsync every few frames, in every beat and
+  with round 4's glass size too (see above). It was there in round 4, hidden by a lower ceiling. Phones at DPR 1.5
+  run the espresso and the finish at 53–56 (auto 56.0, forced high 53.4); at DPR 1 everything is at 60. Next
+  candidates if a real device confirms it: the refraction buffer at 0.5 on desktop, or fewer `uSteps` on desktop
+  high. A real phone GPU is still unmeasured (headless Chromium on this laptop). 3 of 10 cold runs (before the fresh-browser rerun) had one 70–88 ms frame at the dive start from a
+  50–61 ms task (layout, R3F update, first draws, ~20 ms GC; no single culprit).
+- `bufferScale` is phone 0.5 / desktop 0.6 of the drawing buffer (unchanged look); a big 4K monitor at DPR 2 would
+  still pay for a large buffer.
+
+## Round 6 — polish before merge
+
+Round 5's espresso and finished glass were approved: their look is unchanged (the ribbons only vary among
+themselves). Laptop on AC, Iris Xe / ANGLE D3D11, dev server, Playwright Chromium.
+
+### Payoff price
+`140 egp` was `--color-navy-muted` (#4A6390, 5.74:1 on the cream: AA on paper, but Gerstein's hairlines at 18 px
+made it read as pale grey). Now the menu's navy #234A83 (8.40:1), larger (22.4 px phone, 30 px desktop), with
+the amount in Gerstein and the unit `egp` smaller in Bricolage 600 (0.6 em, as the printed menu sets it). Name
+8.40:1, category pill 8.40:1. Text still comes from `formatPrice` in `menu.ts`.
+
+### Desktop frame rate (1440 high)
+- GPU per mesh (timer queries) put the pour at 10–16 ms on the GPU at 1440, pixel-bound (DPR 0.5 → a solid 60;
+  the same holds with the canvas visible vs hidden: hidden 60, visible 50–53 at s 420).
+- The studio (sweep, floor, shadow, caustic, lacquer: a smooth picture) was shaded twice, full size on screen and
+  again in the refraction buffer. It is now shaded once a frame into a half-size target (`STUDIO_LAYER`) and laid
+  on screen and into the buffer by `StudioImage` (`studio.tsx`, `refraction.tsx`). The floor's shadow, contact and
+  caustic terms are skipped outside their radius.
+- Both targets: 0.5 of the drawing buffer on desktop too (was 0.6), longest side ≤ 1024 (`bufferSize`, `shared.ts`).
+- In the buffer the marbling takes ≤ 2 samples (`uBufSteps`); on screen, landscape high takes 3 instead of 4.
+- The lens mask stops drawing from the second frame the lens covers the screen.
+- Visible change: none. Same build, optimisations on vs off, pixel diff at 1440: mean 0.04–0.16 levels, > 16
+  levels on 0.002–0.17 % of pixels, only thin slivers at the glass's thick edges; two identical runs of the old
+  code differ by up to 0.16 % (the noise floor). 4 → 3 marbling samples: ≤ 24 levels on ≤ 0.025 % of pixels.
+  Sheet: `round-6-before-after-1440.webp`.
+
+FPS per beat (3 s scrub, 3 fresh-browser runs):
+| | hero | dive | reveal | ice | milk | espresso | finish |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| before | 60 | 56–58 | 54.7–58 | 55.4–60 | 54–59 | 53–57 | 52.7–58 |
+| after | 59.7–60 | 55.7–57.3 | 56.4–58.3 | **60** | 59–60 | 50.4–57.3 | 52–54.4 |
+
+Ice and milk are now at the ceiling. The dive, espresso and finish are not: still ~3–8 fps under it, with a missed
+vsync every few frames. The espresso's liquid alone is 5–7 ms of GPU at 1440, and the cameo adds the GOAT. The
+machine also drifted during the session (the untouched hero ranged 49–60 across runs). Next levers, each a visible
+trade-off: MSAA off (it is shared with the hero), a lower pour DPR on desktop, or a cheaper glass.
+
+### Dive-start stutter — cause and fix
+Cause: `StageCanvas` kept one on-screen flag per View (`useOnScreen` × 2). As the dive starts, the hero leaves the
+screen while the pour is on it: `active` stays true, but the flag flip re-rendered the whole stage — both Views'
+React trees — in the dive's first frame (a 43–108 ms React scheduler task at 4× CPU). Round 5's tests started the
+scrub inside the dive, after that render, so they only caught it some of the time.
+Fix: one flag for both (`useAnyOnScreen`, `stage.tsx`): the hand-over changes nothing, so nothing re-renders.
+10 cold runs each, phone 360 at 4× CPU, auto, continuous scrub from the hero (s −140 → 60 in 4 s), worst frame per run:
+- before: 50, 33, 133, 50, 66, 133, 50, 67, 50, 133 ms (≥ 66 ms in 5/10; the React task in 7/10)
+- after: 50, 50, 33, 50, 33, 33, 83, 50, 33, 50 ms (≥ 66 ms in 1/10, the hero's last frame — 32 ms of CPU in
+  `render()`, no React work, no upload; the React task in 0/10)
+Scrubbing only the dive (s −25 → 80), 10 more cold runs after: worst 33–50 ms, none ≥ 66.
+
+### Floor light ("spoon")
+The caustic's rim + focal line drew a bright elongated streak right of the base. Now a soft pool, Gaussian across,
+fading in from the base and out along the light: it reads as light through the glass, not an object. Sheet:
+`round-6-closeups.webp` (s 90, s 160).
+
+### Ribbons
+Each of the seven has its own head size (0.05–0.088), wander (amplitude 0.07–0.22, frequency 6.5–17, phase) and
+noise-channel mix for its width and fibres (`RVAR` / `RMIX` constant tables in `liquid.tsx`): no new program, no
+new uniform per ribbon, same overall look. Sheet: `round-6-closeups.webp` (s 380, s 430).
+
+### Ready for main
+CLAUDE.md §8, cafe-motion, cafe-media, CREDITS.md (new "Rendered for seemore" row for the stills; sharp row),
+source-assets/README.md (video section; new `reference/` section) and this file now describe the 3D pour as the
+pour. The footage version is in git history only (commit `6f6f826`). No reference to removed files or scripts
+remains outside this log's history entries.
+
+### Numbers
+- Phone 360, 4× CPU, DPR 2 (→ 1.5), first context of a fresh browser:
+  auto 59.3 · 56.0 · 58.7 · 59.7 · 60 · 57.4 · 60 (hero → finish);
+  high 59.0 · 59.0 · 59.7 · 56.3 · 56.4 · 54.1 · 57.3;
+  low (DPR 1) 58.7 · 60 · 60 · 59.3 · 60 · 59.3 · 60.
+  Mid could not be measured cleanly: late in the session every run on this laptop (including the untouched hero
+  and the low tier) dropped to 25–50 fps, and a second context in the same browser halves every number. Re-measure
+  mid on a cool machine.
+- Compile → `live`: 1.6–1.9 s in a fresh browser's first context (cold shader cache), 0.14–0.35 s after.
+- Bytes: pour chunk 107.88 KB / 38.85 KB gz (round 5: 104.05 / 37.54). Initial JS 411.33 KB / 138.89 KB gz
+  (+0.05 KB for the price markup); CSS 7.91 KB gz.
+- Stills re-captured (the floor light changed). Phone avif / webp, desktop avif / webp: ice 9.6 / 14.9, 9.4 / 15.6 ·
+  milk 9.0 / 13.7, 9.0 / 14.3 · espresso 11.5 / 16.8, 10.9 / 16.8 KB.
+- Checks: strips of every beat at 360, 390, 1440, 740×360 (`round-6-strips-portrait.webp`,
+  `round-6-strips-landscape.webp`); 768 looked at; low tier at 1440 (studio drawn directly, DOM words); a high → low
+  step-down mid-espresso; reduced motion (390: stills, payoff, no errors); no WebGL (1440: no canvas, the stills,
+  the payoff, only the `[stage] falling back` warning); resize matrix mid-pour 1440 → 768×1024 → 390 → 740×360 →
+  360 → 1280×720 → 1440 (s 250.0 → 250.2, both targets resized every time); console clean apart from R3F's own
+  `THREE.Clock` warning.

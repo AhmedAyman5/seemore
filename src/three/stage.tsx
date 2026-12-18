@@ -141,14 +141,28 @@ function useWarmedUp(on: boolean, ms: number): boolean {
   return on && warm;
 }
 
-function useOnScreen(element: HTMLElement | null): boolean {
+/**
+ * Whether any of the elements is on screen. One boolean for all of them: the hand-over from the hero to the pour
+ * (the hero leaves as the dive starts) changes nothing, so it re-renders nothing. (Round 6: one flag per element
+ * re-rendered the whole stage — hero and pour trees — in the dive's first frame: 43–107 ms of React work at 4× CPU,
+ * the dive-start stutter.)
+ */
+function useAnyOnScreen(a: HTMLElement | null, b: HTMLElement | null): boolean {
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => {
-    if (!element) return;
-    const io = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting), { rootMargin: "1px" });
-    io.observe(element);
+    const elements = [a, b].filter((e): e is HTMLElement => e !== null);
+    if (!elements.length) return;
+    const seen = new Map<Element, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) seen.set(entry.target, entry.isIntersecting);
+        setOnScreen([...seen.values()].some(Boolean));
+      },
+      { rootMargin: "1px" },
+    );
+    for (const e of elements) io.observe(e);
     return () => io.disconnect();
-  }, [element]);
+  }, [a, b]);
   return onScreen;
 }
 
@@ -166,9 +180,8 @@ function StageCanvas({ quality }: { quality: Quality }) {
     box: document.getElementById("hero-goat"),
     pour: document.getElementById("pour-view"),
   }));
-  const heroOnScreen = useOnScreen(hero.view);
-  const pourOnScreen = useOnScreen(hero.pour);
-  const active = revealed && pageVisible && (heroOnScreen || pourOnScreen);
+  const onScreen = useAnyOnScreen(hero.view, hero.pour);
+  const active = revealed && pageVisible && onScreen;
 
   // PerformanceMonitor samples real frame rates; we move one level at a time.
   // (Its own flipflops counter also counts inclines that change nothing — a
@@ -267,7 +280,6 @@ function StageCanvas({ quality }: { quality: Quality }) {
                   <PourScene
                     view={hero.pour}
                     level={level}
-                    phone={quality.phone}
                     finish={settings.finish}
                     model={quality.model}
                   />

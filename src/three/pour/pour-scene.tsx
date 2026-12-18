@@ -18,10 +18,10 @@ import { Liquid } from "./liquid";
 import { Mask, Overlay } from "./overlay";
 import { RefractionPass } from "./refraction";
 import { createNoiseVolume } from "./noise3d";
-import { drive, shared, tier } from "./shared";
+import { bufferSize, drive, shared, targets, tier, viewBox } from "./shared";
 import { STREAMS } from "./motion";
 import { Stream } from "./stream";
-import { Studio } from "./studio";
+import { Studio, StudioImage } from "./studio";
 import { Words } from "./words";
 
 // 2 · the pour, in real time: an iced spanish latte built in a dark studio.
@@ -31,16 +31,17 @@ import { Words } from "./words";
 // no clock — scrolling back un-pours exactly. Choreography: choreo.ts and
 // src/lib/pour-plan.ts.
 //
-// Pipeline per frame (mid/high): the camera moves (−1) → the refraction pass
-// draws the studio, the words and the liquid into a half-size buffer (1.5) →
-// the View draws the scene (2): the mask, the studio, the words, the liquid,
-// the ice and the glass sampling the buffer, the overlay last.
+// Pipeline per frame (mid/high): the camera moves (−1) → refraction.tsx draws
+// the studio into a half-size target, then the studio's picture, the words and
+// the liquid into the half-size refraction buffer (1.5) → the View draws the
+// scene (2): the mask (only while the lens opens), the studio's picture, the
+// words, the liquid, the ice and the glass sampling the buffer, the overlay
+// last. Low: no targets; the studio is drawn directly.
 
 export type PourSceneProps = {
   /** the element the View tracks (the pour's sticky stage) */
   view: HTMLElement;
   level: QualityLevel;
-  phone: boolean;
   /** vignette + grain (mid/high, and never with reduced motion) */
   finish: boolean;
   /** the GOAT's GLB (the hero's; already loaded and cached) */
@@ -61,14 +62,17 @@ const pose = newCameraPose();
 const irisNow: Iris = { x: 0, y: 0, radius: 0, width: 1, height: 1 };
 const irisEnd: Iris = { x: 0, y: 0, radius: 0, width: 1, height: 1 };
 const drawingBuffer = new THREE.Vector2();
+const bufferWant = new THREE.Vector2();
 /** where the tier's blended switches are heading (pour-scene's effect sets them; the frame loop eases) */
 const tierTarget = { refraction: 1, ca: 0 };
+/** samples into the drink for the tier (the frame loop may take one fewer on landscape) */
+const tierSteps = { value: 4 };
 /** seconds for a tier change to blend while the pour is on screen */
 const TIER_BLEND = 0.6;
 const approach = (value: number, target: number, step: number) =>
   value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 
-export default function PourScene({ view, level, phone, finish, model }: PourSceneProps) {
+export default function PourScene({ view, level, finish, model }: PourSceneProps) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const setDpr = useThree((s) => s.setDpr);
@@ -95,7 +99,7 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
   useEffect(() => {
     tierTarget.refraction = refraction ? 1 : 0;
     tierTarget.ca = level >= 3 ? 0.06 : 0;
-    tier.uSteps.value = level >= 3 ? 4 : level === 2 ? 3 : 2;
+    tierSteps.value = level >= 3 ? 4 : level === 2 ? 3 : 2;
     if (!tierSet.current) {
       // the tier the pour starts on: no blend
       tierSet.current = true;
@@ -103,6 +107,20 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
       tier.uCA.value = tierTarget.ca;
     }
   }, [level, refraction]);
+
+  // the View's box, measured ahead of the pour (on mount and on real resizes): the 3D words place
+  // themselves for it in an ordinary frame of the hero, not in the dive's first frame (the frame loop
+  // below keeps it exact while the pour draws)
+  useEffect(() => {
+    const measure = () => {
+      const r = view.getBoundingClientRect();
+      viewBox.width = r.width;
+      viewBox.height = r.height;
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [view]);
 
   // the noise every pour shader samples (one small 3D texture, baked here once)
   const noise = useMemo(() => createNoiseVolume(), []);
@@ -116,7 +134,7 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
 
   useEffect(() => {
     // dev only: the live numbers, for QA from the console or Playwright
-    if (import.meta.env.DEV) (window as unknown as { __pour: unknown }).__pour = { drive, shared, pourView, heroCup, pourLink, gl, scene, setDpr };
+    if (import.meta.env.DEV) (window as unknown as { __pour: unknown }).__pour = { drive, shared, tier, targets, pourView, heroCup, pourLink, gl, scene, setDpr };
     return () => {
       pourLink.coversHero = false;
     };
@@ -129,6 +147,15 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
     const s = pourView.s;
     const curtain = curtainAt(s);
     const on = pourView.onScreen && s > 0.05 && curtain < 1;
+    if (live.current && !on) {
+      // (round 5) the frame the pour stops drawing: clear it away. drei's View draws with autoClear off and
+      // a hidden scene issues no GL call, so the canvas was never presented again and its last frame stayed
+      // on screen — usually the near-full cream curtain (unseen on the cream page), but a scroll that
+      // outran the loop left the GOAT's cameo standing over the payoff. A View still shown (the hero)
+      // redraws its box after this, in the same frame.
+      state.gl.setScissorTest(false);
+      state.gl.clear(true, true, false);
+    }
     live.current = on;
     state.scene.visible = on;
     // a tier change: on screen the glass's two looks blend over ~0.6 s; off screen it just switches
@@ -144,6 +171,11 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
     const r = view.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return;
     const aspect = r.width / r.height;
+    // (round 6) landscape (desktop) high: 3 samples into the drink, not 4 — the same picture (pixel diff at
+    // 1440: ≤ 24 levels on 0.03 % of pixels), a quarter less of the pour's heaviest shader on a laptop iGPU
+    tier.uSteps.value = tierSteps.value === 4 && aspect > 1.05 ? 3 : tierSteps.value;
+    viewBox.width = r.width;
+    viewBox.height = r.height;
 
     // ---- the lens: from the goat's cup to the whole screen (View px; the camera's dive follows it)
     const iris = irisAt(s);
@@ -256,6 +288,53 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
           stage.setPour("failed");
           return;
         }
+        // (round 5) the uploads a first draw would otherwise do inside a frame of the scroll: compileAsync
+        // builds programs but uploads nothing — at `live` none of the pour's textures were on the GPU, and
+        // every mesh's buffers went up the first frame it drew (the dive's first frames, the GOAT's at the
+        // cameo: 70–120 ms frames on a mid phone at 4× CPU). One upload per idle task.
+        const rest = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const textures = new Set<THREE.Texture>();
+        scene.traverse((o) => {
+          const uniforms = ((o as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms;
+          if (uniforms) for (const u of Object.values(uniforms)) if ((u.value as THREE.Texture | null)?.isTexture && !(u.value as THREE.Texture).isRenderTargetTexture) textures.add(u.value);
+        });
+        for (const texture of textures) {
+          gl.initTexture(texture);
+          await rest();
+          if (cancelled) return;
+        }
+        for (const buffer of [targets.studio, targets.refraction]) {
+          if (!buffer) continue;
+          // at the size the passes will use (refraction.tsx), so their first frame does not reallocate them
+          gl.getDrawingBufferSize(drawingBuffer);
+          bufferSize(drawingBuffer, targets.scale, bufferWant);
+          buffer.setSize(bufferWant.x, bufferWant.y);
+          gl.initRenderTarget(buffer);
+          await rest();
+          if (cancelled) return;
+        }
+        // the buffers: one draw of everything (all shown, no culling) into a tiny target
+        const shown: [THREE.Object3D, boolean, boolean][] = [];
+        scene.traverse((o) => shown.push([o, o.visible, o.frustumCulled]));
+        for (const [o] of shown) {
+          o.visible = true;
+          o.frustumCulled = false;
+        }
+        const tiny = new THREE.WebGLRenderTarget(4, 4);
+        const previous = gl.getRenderTarget();
+        const layers = camera.layers.mask;
+        // every layer: the studio's own (mid/high) is drawn only by its pass
+        camera.layers.enableAll();
+        gl.setRenderTarget(tiny);
+        gl.render(scene, camera);
+        gl.setRenderTarget(previous);
+        camera.layers.mask = layers;
+        tiny.dispose();
+        for (const [o, visible, culled] of shown) {
+          o.visible = visible;
+          o.frustumCulled = culled;
+        }
+        if (cancelled) return;
       } catch (error) {
         console.warn("[pour] precompile:", error);
       }
@@ -286,10 +365,11 @@ export default function PourScene({ view, level, phone, finish, model }: PourSce
   return (
     <>
       <PerspectiveCamera ref={cameraRef} makeDefault manual fov={30} near={0.05} far={60} />
-      <RefractionPass enabled={buffered} scale={phone ? 0.5 : 0.6} active={() => live.current && tier.uHasRefraction.value > 0} />
+      <RefractionPass enabled={buffered} live={() => live.current} refract={() => tier.uHasRefraction.value > 0} />
       <Mask />
       <group>
-        <Studio />
+        <Studio buffered={buffered} />
+        {buffered ? <StudioImage /> : null}
         {words3d ? <Words atlasWidth={atlasWidth} /> : null}
       </group>
       {/* the glass and everything in it turn together */}

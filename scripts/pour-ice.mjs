@@ -1,4 +1,4 @@
-// The pour's ice, decided offline (branch experiment/3d-pour).
+// The pour's ice, decided offline.
 //
 //   npm run pour:ice
 //

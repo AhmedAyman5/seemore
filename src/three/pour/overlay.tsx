@@ -1,8 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { rawMaterial } from "./glsl";
-import { drive, shared } from "./shared";
+import { pourLink } from "../pour-link";
+import { captureViewport, drive, shared } from "./shared";
 
 // Two full-screen triangles that frame the pour's View.
 //
@@ -106,10 +108,10 @@ const overlayFragment = /* glsl */ `
 /** one triangle for both (never disposed: two tiny buffers, shared by every mount) */
 const triangle = fullScreenTriangle();
 
-const viewport = new THREE.Vector4();
-
 /** drawn first: the lens as depth (and the View's viewport for the refraction samplers) */
 export function Mask() {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const covered = useRef(0);
   const mask = useMemo(
     () =>
       rawMaterial({
@@ -124,17 +126,21 @@ export function Mask() {
     [],
   );
   useEffect(() => () => mask.dispose(), [mask]);
+  // (round 6) once the lens covers the screen the hero draws nothing, and the depth buffer is the page's
+  // fresh one: the mask's full-screen depth write is pure cost. Skipped from the second covered frame on
+  // (the hero hides its scene in the frame coversHero turns on, but one frame of margin costs nothing)
+  useFrame(() => {
+    covered.current = pourLink.coversHero ? covered.current + 1 : 0;
+    if (meshRef.current) meshRef.current.visible = covered.current < 2;
+  }, -0.5);
   return (
     <mesh
+      ref={meshRef}
       geometry={triangle}
       material={mask}
       frustumCulled={false}
       renderOrder={-1000}
-      onBeforeRender={(gl) => {
-        // the View has just set its viewport: the refraction samplers need it
-        gl.getCurrentViewport(viewport);
-        shared.uViewport.value.copy(viewport);
-      }}
+      onBeforeRender={captureViewport}
     />
   );
 }

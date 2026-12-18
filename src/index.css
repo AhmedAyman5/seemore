@@ -629,11 +629,21 @@
     opacity: 0;
   }
 
+  /* the price in the menu's navy (8.4:1 on the cream; round 6: the muted tint in Gerstein's hairlines
+     read as pale grey): the amount in the menu face, the unit smaller in the body face */
   .pour-payoff-price {
     margin: 0;
-    font-size: clamp(1.15rem, 4.5vw, 1.5rem);
-    color: var(--color-navy-muted);
+    font-size: clamp(1.4rem, 5.6vw, 1.75rem);
+    line-height: 1;
+    color: var(--color-navy);
     opacity: 0;
+  }
+
+  .pour-payoff-unit {
+    font-family: var(--font-sans);
+    font-size: 0.6em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
   }
 
   @media (min-width: 48rem) {
@@ -646,7 +656,7 @@
     }
 
     .pour-payoff-price {
-      font-size: clamp(1.35rem, 1.6vw, 1.75rem);
+      font-size: clamp(1.75rem, 2.1vw, 2.25rem);
     }
 
     .pour-payoff-category > span {

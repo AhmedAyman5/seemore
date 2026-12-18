@@ -108,14 +108,20 @@ export function updateDrink(s: number) {
   }
   drive.uRipple.value.set(ringX, ringZ, rings, swell);
 
-  // the espresso: its clouds reach deeper as it pours, the dark layer on top thickens, the whole drink swirls a little,
-  // and after the pour the clouds soften into a gradient
+  // the espresso (round 5, liquid.tsx espresso()): its ribbons sink from the landing point as it ages, the
+  // drink turns slowly (the helix's turn), the caramel layer grows down from the top as it pours, and
+  // after the pour it all settles into the product photo's layers
   const esp = streamFrames.espresso;
   const age = esp.age;
   const amount = inOut(span(s, POUR.espresso.from, POUR.espresso.to), 1.35);
-  const reach = age < 0 ? 0 : 0.6 * (1 - Math.exp(-age / 55));
-  drive.uEsp.value.set(age < 0 ? 0 : smooth(span(age, 0, 1.5)), Math.max(age, 0), 1.7 * inOut(span(s, POUR.espresso.from, 560), 2), smooth(span(s, 462, 560)));
-  drive.uEspShape.value.set(STREAMS.espresso.xz[0], STREAMS.espresso.xz[1], reach, 0.012 + 0.11 * amount);
+  drive.uEsp.value.set(
+    age < 0 ? 0 : smooth(span(age, 0, 1.5)),
+    Math.max(age, 0),
+    1.5 * inOut(span(s, POUR.espresso.from, 560), 1.6),
+    smooth(span(s, 450, 515)),
+  );
+  drive.uEspShape.value.set(STREAMS.espresso.xz[0], STREAMS.espresso.xz[1], 0.01 + 0.2 * amount, level - GLASS.base);
+  drive.uCoffee.value = drive.uEsp.value.x * Math.max(smooth(span(amount, 0, 0.5)), drive.uEsp.value.w);
 
   // the studio: the drink darkens the glass's shadow and colours its reflection
   const full = smooth(span(level, GLASS.base + 0.002, GLASS.base + 0.25));
