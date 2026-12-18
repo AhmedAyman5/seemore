@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
+import { rawMaterial } from "./glsl";
 import { drive, shared } from "./shared";
 
 // Two full-screen triangles that frame the pour's View.
@@ -25,6 +26,7 @@ function fullScreenTriangle() {
 }
 
 const vertexShader = /* glsl */ `
+  in vec3 position;
   void main() {
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }
@@ -40,7 +42,6 @@ const maskFragment = /* glsl */ `
 `;
 
 const overlayFragment = /* glsl */ `
-  precision highp float;
   uniform vec3 uIris;
   uniform vec4 uViewport;
   uniform vec4 uFinish;   // x vignette, y grain, z time, w dpr
@@ -111,7 +112,8 @@ const viewport = new THREE.Vector4();
 export function Mask() {
   const mask = useMemo(
     () =>
-      new THREE.ShaderMaterial({
+      rawMaterial({
+        name: "pour-mask",
         vertexShader,
         fragmentShader: maskFragment,
         uniforms: { uIris: drive.uIris },
@@ -141,7 +143,8 @@ export function Mask() {
 export function Overlay() {
   const overlay = useMemo(
     () =>
-      new THREE.ShaderMaterial({
+      rawMaterial({
+        name: "pour-overlay",
         vertexShader,
         fragmentShader: overlayFragment,
         uniforms: {

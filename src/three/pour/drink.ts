@@ -53,6 +53,9 @@ export type Splash = {
 const newSplash = (): Splash => ({ impact: { y: 0, nx: 0, ny: 1, nz: 0, onIce: false }, age: -1, flow: 0, after: -1 });
 export const streamFrames: Record<keyof typeof STREAMS, Splash> = { milk: newSplash(), espresso: newSplash() };
 
+/** a little above where each stream's line leaves the top of the screen (world y; the scene writes it after the camera): its tube starts there */
+export const streamTop: Record<keyof typeof STREAMS, { value: number }> = { milk: { value: 2.8 }, espresso: { value: 2.8 } };
+
 const unit = new THREE.Vector3(1, 1, 1);
 
 function splashAt(spec: StreamSpec, s: number, out: Splash) {

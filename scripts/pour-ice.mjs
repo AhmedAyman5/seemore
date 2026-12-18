@@ -30,14 +30,14 @@ const GLASS_GAP = 0.004;
 // falls (axis, degrees) and the sideways drift it falls in with (x, z).
 const CUBES = [
   // the floor: two cubes side by side, not quite square to each other
-  { half: [0.095, 0.094, 0.096], round: 0.03, x: -0.1014, z: 0.0179, rot: [0, 10, 0], drop: [127, 134], tumble: [[0.6, 0, 0.8], 70], start: [0.05, -0.03] },
-  { half: [0.094, 0.096, 0.095], round: 0.032, x: 0.116, z: -0.03, rot: [0, 24, 4], drop: [137, 143], tumble: [[-0.4, 0.3, 0.86], 85], start: [-0.04, 0.02] },
+  { half: [0.095, 0.094, 0.096], round: 0.03, x: -0.1014, z: 0.0179, rot: [0, 10, 0], drop: [124, 134], tumble: [[0.6, 0, 0.8], 70], start: [0.05, -0.03] },
+  { half: [0.094, 0.096, 0.095], round: 0.032, x: 0.116, z: -0.03, rot: [0, 24, 4], drop: [133, 143], tumble: [[-0.4, 0.3, 0.86], 85], start: [-0.04, 0.02] },
   // across both, off to one side and tipped; another leaning beside it on the second cube
-  { half: [0.097, 0.093, 0.095], round: 0.03, x: -0.07, z: 0.015, rot: [14, 96, -9], drop: [147, 153], tumble: [[0.2, 0.9, 0.3], 60], start: [0.03, 0.04] },
-  { half: [0.094, 0.095, 0.093], round: 0.031, x: 0.16, z: 0.0, rot: [-13, 21, 17], drop: [157, 162], tumble: [[0.7, 0.1, -0.7], 75], start: [-0.04, 0.02] },
+  { half: [0.097, 0.093, 0.095], round: 0.03, x: -0.07, z: 0.015, rot: [14, 96, -9], drop: [143, 153], tumble: [[0.2, 0.9, 0.3], 60], start: [0.03, 0.04] },
+  { half: [0.094, 0.095, 0.093], round: 0.031, x: 0.16, z: 0.0, rot: [-13, 21, 17], drop: [152, 162], tumble: [[0.7, 0.1, -0.7], 75], start: [-0.04, 0.02] },
   // the third layer, jumbled
-  { half: [0.096, 0.094, 0.095], round: 0.029, x: -0.1, z: -0.04, rot: [19, -36, 12], drop: [166, 171], tumble: [[-0.5, 0.4, 0.75], 80], start: [0.05, 0.02] },
-  { half: [0.093, 0.096, 0.094], round: 0.033, x: 0.11, z: 0.07, rot: [-17, 63, -22], drop: [175, 180], tumble: [[0.3, -0.5, 0.8], 65], start: [-0.02, -0.04] },
+  { half: [0.096, 0.094, 0.095], round: 0.029, x: -0.1, z: -0.04, rot: [19, -36, 12], drop: [161, 171], tumble: [[-0.5, 0.4, 0.75], 80], start: [0.05, 0.02] },
+  { half: [0.093, 0.096, 0.094], round: 0.033, x: 0.11, z: 0.07, rot: [-17, 63, -22], drop: [170, 180], tumble: [[0.3, -0.5, 0.8], 65], start: [-0.02, -0.04] },
 ];
 
 // ---------------------------------------------------------------- geometry helpers

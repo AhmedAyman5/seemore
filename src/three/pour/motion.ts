@@ -110,8 +110,12 @@ export function streamAt(s: number): number {
 export type Pose = { p: THREE.Vector3; q: THREE.Quaternion; scale: number };
 export const newPose = (): Pose => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), scale: 1 });
 
-/** the cubes start this far above their rest (out of frame, above the rim) */
-const FALL = 1.35;
+/**
+ * The cubes are let go from this height (world y), above the top of the
+ * screen on every screen and framing (framing.ts: the top edge over the glass
+ * stays under ~2.4): they fall in from above the page.
+ */
+export const ICE_START_Y = 2.75;
 /** the bounce after the impact: two hops (svh, scene units) */
 const HOPS = [
   { at: 0, dur: 2.4, h: 0.022 },
@@ -125,7 +129,9 @@ const axis = new THREE.Vector3();
 
 /** the stack floats once the drink covers ~90% of it, then rises with the level (softened) */
 export function liftAt(s: number): number {
-  const x = levelAt(s) - (ICE_TOP - 0.05);
+  // (round 4) the raft floats high enough that the top two cubes stand clear of the milk, as in the
+  // product photo — from the new distance a 5 cm poke read as a white sliver, not ice
+  const x = levelAt(s) - (ICE_TOP - 0.11);
   const k = 0.012;
   return x > 6 * k ? x : k * Math.log1p(Math.exp(x / k));
 }
@@ -142,8 +148,9 @@ export function icePose(i: number, s: number, out: Pose): Pose {
   out.scale = s < from ? 0 : 1;
   out.p.set(c.pos[0], c.pos[1], c.pos[2]);
   out.q.set(c.quat[0], c.quat[1], c.quat[2], c.quat[3]);
+  const fall = ICE_START_Y - c.pos[1];
   if (s < from) {
-    out.p.y += FALL;
+    out.p.y += fall;
     return out;
   }
 
@@ -151,7 +158,7 @@ export function icePose(i: number, s: number, out: Pose): Pose {
   if (s < hit) {
     // free fall from rest (gravity: the offset shrinks with t²), drifting in, tumbling at an even rate
     const t = (s - from) / (hit - from);
-    out.p.y += FALL * (1 - t * t);
+    out.p.y += fall * (1 - t * t);
     out.p.x += c.start[0] * (1 - t) * (1 - t);
     out.p.z += c.start[1] * (1 - t) * (1 - t);
     out.q.premultiply(qa.setFromAxisAngle(axis, c.tumble.angle * (1 - t)));

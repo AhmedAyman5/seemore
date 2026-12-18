@@ -4,9 +4,9 @@ import * as THREE from "three";
 
 import { pourView } from "@/lib/pour-plan";
 
-import { streamFrames } from "./drink";
+import { streamFrames, streamTop } from "./drink";
 import { innerRadius } from "./glass-shape";
-import { DITHER, MILK, NOISE, SHARED_PARS, STUDIO } from "./glsl";
+import { MILK, NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
 import { easeOut, hash01, inOut, levelAt, smooth, span, STREAM_G, STREAM_SRC, STREAM_V0, STREAMS } from "./motion";
 import { drive, REFRACT_LAYER, sharedUniforms } from "./shared";
 
@@ -72,6 +72,7 @@ function crownGeometry(): THREE.BufferGeometry {
 const STREAM_GLSL = /* glsl */ `
   uniform vec4 uStream;   // x, z (glass-local), the landing height, radius at the drink's height
   uniform vec4 uFlow;     // release, stop, ramp in, ramp out (svh)
+  uniform float uTop;     // where the line leaves the top of the screen: the tube starts there (the rest is unseen)
   uniform float uS;
   const float SRC = ${STREAM_SRC.toFixed(3)};
   const float V0 = ${STREAM_V0.toFixed(4)};
@@ -99,46 +100,25 @@ const STREAM_GLSL = /* glsl */ `
   }
 `;
 
-const tubeVertex = /* glsl */ `
-  attribute vec2 aTA;
+// One vertex shader for the three parts (uPart: 0 the tube, 1 the crown, 2 the droplets) and one
+// fragment shader for both kinds (uKind: 0 milk, 1 espresso): a single program for every stream piece.
+const vertexShader = /* glsl */ `
+  in vec3 position;
+  in vec3 normal;
+  in mat4 instanceMatrix;
+  in vec2 aTA;
+  in vec2 aUV;
+  uniform int uPart;
+  uniform vec4 uCrown;     // base radius, height, flare, seed
+  uniform vec3 uCrownPos;  // where the stream lands (glass-local)
+  uniform vec3 uCrownUp;   // the surface's normal there
+  uniform highp sampler3D uNoise;
   varying vec3 vPos;
   varying vec3 vNrm;
   varying float vRad;
   varying vec2 vFlowUv;
   ${NOISE}
   ${STREAM_GLSL}
-
-  void main() {
-    // denser rings toward the landing point
-    float t = 1.0 - pow(1.0 - aTA.x, 1.6);
-    float y = mix(SRC, uStream.z, t);
-    float a = aTA.y * 6.28318531;
-    vec2 dir = vec2(sin(a), cos(a));
-    float r = radiusAt(y);
-    float dr = (radiusAt(y + 0.004) - radiusAt(y - 0.004)) / 0.008;
-    vec2 c = uStream.xy + swayAt(y);
-    vec3 p = vec3(c.x + dir.x * r, y, c.y + dir.y * r);
-    vec3 n = normalize(vec3(dir.x, -dr, dir.y));
-    vec4 world = modelMatrix * vec4(p, 1.0);
-    vPos = world.xyz;
-    vNrm = normalize(mat3(modelMatrix) * n);
-    vRad = r;
-    vFlowUv = vec2(aTA.y, y + uS * 0.42);
-    gl_Position = projectionMatrix * viewMatrix * world;
-  }
-`;
-
-const crownVertex = /* glsl */ `
-  attribute vec2 aUV;
-  uniform vec4 uCrown;     // base radius, height, flare, seed
-  uniform vec3 uCrownPos;  // where the stream lands (glass-local)
-  uniform vec3 uCrownUp;   // the surface's normal there
-  uniform float uS;
-  varying vec3 vPos;
-  varying vec3 vNrm;
-  varying float vRad;
-  varying vec2 vFlowUv;
-  ${NOISE}
 
   vec3 crownPoint(float u, float v, vec3 t1, vec3 t2) {
     float a = u * 6.28318531;
@@ -151,33 +131,42 @@ const crownVertex = /* glsl */ `
   }
 
   void main() {
-    vec3 up = uCrownUp;
-    vec3 t1 = normalize(abs(up.z) < 0.9 ? cross(up, vec3(0.0, 0.0, 1.0)) : cross(up, vec3(1.0, 0.0, 0.0)));
-    vec3 t2 = cross(up, t1);
-    vec3 p = crownPoint(aUV.x, aUV.y, t1, t2);
-    vec3 pu = crownPoint(aUV.x + 0.004, aUV.y, t1, t2);
-    vec3 pv = crownPoint(aUV.x, aUV.y + 0.02, t1, t2);
-    vec3 n = normalize(cross(pu - p, pv - p));
+    vec3 p;
+    vec3 n;
+    if (uPart == 0) {
+      // the tube: denser rings toward the landing point
+      float t = 1.0 - pow(1.0 - aTA.x, 1.6);
+      float y = mix(min(SRC, uTop), uStream.z, t);
+      float a = aTA.y * 6.28318531;
+      vec2 dir = vec2(sin(a), cos(a));
+      float r = radiusAt(y);
+      float dr = (radiusAt(y + 0.004) - radiusAt(y - 0.004)) / 0.008;
+      vec2 c = uStream.xy + swayAt(y);
+      p = vec3(c.x + dir.x * r, y, c.y + dir.y * r);
+      n = normalize(vec3(dir.x, -dr, dir.y));
+      vRad = r;
+      vFlowUv = vec2(aTA.y, y + uS * 0.42);
+    } else if (uPart == 1) {
+      // the crown
+      vec3 up = uCrownUp;
+      vec3 t1 = normalize(abs(up.z) < 0.9 ? cross(up, vec3(0.0, 0.0, 1.0)) : cross(up, vec3(1.0, 0.0, 0.0)));
+      vec3 t2 = cross(up, t1);
+      p = crownPoint(aUV.x, aUV.y, t1, t2);
+      vec3 pu = crownPoint(aUV.x + 0.004, aUV.y, t1, t2);
+      vec3 pv = crownPoint(aUV.x, aUV.y + 0.02, t1, t2);
+      n = normalize(cross(pu - p, pv - p));
+      vRad = 0.004;
+      vFlowUv = aUV;
+    } else {
+      // a droplet
+      p = (instanceMatrix * vec4(position, 1.0)).xyz;
+      n = mat3(instanceMatrix) * normal;
+      vRad = 0.003;
+      vFlowUv = vec2(0.0);
+    }
     vec4 world = modelMatrix * vec4(p, 1.0);
     vPos = world.xyz;
     vNrm = normalize(mat3(modelMatrix) * n);
-    vRad = 0.004;
-    vFlowUv = vec2(aUV.x, aUV.y);
-    gl_Position = projectionMatrix * viewMatrix * world;
-  }
-`;
-
-const dropVertex = /* glsl */ `
-  varying vec3 vPos;
-  varying vec3 vNrm;
-  varying float vRad;
-  varying vec2 vFlowUv;
-  void main() {
-    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-    vPos = world.xyz;
-    vNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-    vRad = 0.003;
-    vFlowUv = vec2(0.0);
     gl_Position = projectionMatrix * viewMatrix * world;
   }
 `;
@@ -185,6 +174,7 @@ const dropVertex = /* glsl */ `
 const fragmentShader = /* glsl */ `
   ${SHARED_PARS}
   uniform float uS;
+  uniform int uKind;
   varying vec3 vPos;
   varying vec3 vNrm;
   varying float vRad;
@@ -192,7 +182,7 @@ const fragmentShader = /* glsl */ `
   ${NOISE}
   ${STUDIO}
   ${MILK}
-  ${DITHER}
+  ${OUTPUT}
 
   void main() {
     vec3 N = normalize(vNrm) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -206,7 +196,8 @@ const fragmentShader = /* glsl */ `
     // the key's highlight: one crisp line down the stream (a liquid, not a painted ribbon), carried by the flow
     vec3 H = normalize(KEY_DIR + V);
     float glint = pow(max(dot(N, H), 0.0), 140.0) * (0.55 + 0.45 * streak) * uLights.x;
-  #ifdef ESPRESSO
+    vec3 col;
+    if (uKind == 1) {
     // espresso: dark and translucent — what is behind comes through amber (blue absorbed first),
     // the key glows in it where it is thin, and its gloss is tinted gold by the crema
     float thick = 2.0 * vRad * max(NdV, 0.12);
@@ -214,18 +205,15 @@ const fragmentShader = /* glsl */ `
     vec3 behind = studioEnv(refract(-V, N, 0.75), 0.25) + vec3(0.9, 0.85, 0.8) * 0.35 * uLights.x;
     float key = max(dot(N, KEY_DIR) * 0.5 + 0.5, 0.0);
     vec3 body = behind * trans + vec3(0.06, 0.025, 0.008) * key * uLights.x;
-    vec3 col = body * (1.0 - F) + spec * F * vec3(1.0, 0.86, 0.62) * 1.3 + vec3(1.0, 0.86, 0.62) * glint * 0.9;
-  #else
+    col = body * (1.0 - F) + spec * F * vec3(1.0, 0.86, 0.62) * 1.3 + vec3(1.0, 0.86, 0.62) * glint * 0.9;
+    } else {
     // thin where seen edge-on and where the stream is narrow: the rims shine through
     float thin = pow(1.0 - NdV, 2.0) * 0.8 + (1.0 - smoothstep(0.004, 0.014, vRad)) * 0.4;
     vec3 body = milkLight(N, V, thin);
     // (milk is bright: the line reads by the shade the satin body falls into beside it)
-    vec3 col = body * (1.0 - F) * (1.0 - 0.12 * smoothstep(0.2, 0.9, NdV) * (1.0 - glint)) + spec * F + KEY_COLOR * glint * 0.7;
-  #endif
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    col = body * (1.0 - F) * (1.0 - 0.12 * smoothstep(0.2, 0.9, NdV) * (1.0 - glint)) + spec * F + KEY_COLOR * glint * 0.7;
+    }
+    gl_FragColor = pourOut(col, 1.0);
   }
 `;
 
@@ -301,23 +289,30 @@ export function Stream({ kind }: { kind: Kind }) {
     const own = {
       uStream: { value: new THREE.Vector4(spec.xz[0], spec.xz[1], 0, spec.radius) },
       uFlow: { value: new THREE.Vector4(spec.release, spec.stop, spec.rampIn, spec.rampOut) },
+      uTop: streamTop[kind],
       uCrown: { value: new THREE.Vector4(0, 0, 0, kind === "milk" ? 1.7 : 4.2) },
       uCrownPos: { value: new THREE.Vector3() },
       uCrownUp: { value: new THREE.Vector3(0, 1, 0) },
       uS: drive.uS,
     };
-    const uniforms = sharedUniforms(own);
-    const defines = kind === "espresso" ? { ESPRESSO: 1 } : {};
-    const material = (vertexShader: string, side: THREE.Side) =>
-      new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, side, defines });
+    const material = (part: number, side: THREE.Side) => {
+      const m = rawMaterial({
+        vertexShader,
+        fragmentShader,
+        uniforms: sharedUniforms({ ...own, uPart: { value: part }, uKind: { value: kind === "espresso" ? 1 : 0 } }),
+        side,
+      });
+      m.name = `pour-stream-${kind}-${part}`;
+      return m;
+    };
     return {
       own,
       tube: tubeGeometry(),
       crownGeometry: crownGeometry(),
       dropGeometry: new THREE.SphereGeometry(1, 12, 8),
-      tubeMaterial: material(tubeVertex, THREE.FrontSide),
-      crownMaterial: material(crownVertex, THREE.DoubleSide),
-      dropMaterial: material(dropVertex, THREE.FrontSide),
+      tubeMaterial: material(0, THREE.FrontSide),
+      crownMaterial: material(1, THREE.DoubleSide),
+      dropMaterial: material(2, THREE.FrontSide),
     };
   }, [kind, spec]);
 

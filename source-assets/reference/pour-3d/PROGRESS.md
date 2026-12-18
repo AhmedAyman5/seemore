@@ -21,8 +21,9 @@ Apple product page / top drinks-commercial look. No video, no frame sequences, n
   thick base, IOR ≈ 1.5, bright edge highlights.
 - **Drink colours** (sampled from the photo): milk `#F5F5F1`, mixed latte `#C27F47` / `#CEA07A`, shaded `#9C643F`,
   marbled boundary `#E9D0B3`; espresso `#3B2314` with crema `#C58B52`.
-- **Camera**: slow, heavy dollies; orbits ≤ 30°; macro close-ups at ice impact, milk crown, espresso tendrils; then the wide hero.
-  Anticipation → impact → settle. No linear easing anywhere.
+- **Camera** (round 4 — replaces the macro close-ups of M1–M8): a product shot. The whole glass, rim to base and the floor
+  under it, is on screen at every moment of the pour, on every screen, with clean backdrop above the rim; the ice and the
+  streams fall in from above the frame. Small life only (slow orbit, slow push, drift). No linear easing anywhere.
 - **Words**: "ice", "milk", "espresso" in CS Lamont, cream, drawn in 3D on the back wall behind the glass (CanvasTexture),
   so glass, ice and liquid refract them. DOM keeps the same words + lines for screen readers (read once) and shows them
   on low tier, no-WebGL and reduced motion. Lines ("it all starts cold", "poured slow", "see it swirl down through the milk")
@@ -36,7 +37,8 @@ Apple product page / top drinks-commercial look. No video, no frame sequences, n
 - 3D: a second drei `<View index={2}>` tracking `#pour-view` inside the pour's sticky stage; its content is the lazy
   `src/three/pour/` chunk (prefetched after the intro + GOAT GLB, like main). One canvas.
 - Every object's state = pure function of `s` (scroll), so scrolling back un-pours exactly. Hand-tuned keyframes, no physics.
-- Passes (mid/high): a half-res HalfFloat **refraction buffer** (layer 1: backdrop, words, back of the glass, liquid, streams)
+- (Round 4: every pour shader is a raw GLSL3 program, one per kind of object; tiers and the buffer pass are uniforms —
+  see Round 4.) Passes (mid/high): a half-res HalfFloat **refraction buffer** (layer 1: backdrop, words, back of the glass, liquid, streams)
   rendered before the View; then the View draws everything; ice + glass sample the buffer (normal-based screen-space refraction,
   chromatic aberration on high). Low: no buffer — analytic fake refraction (studio env function), DOM words.
   MeshTransmissionMaterial rejected: one extra scene render *per material* (6 cubes + glass = 7 passes) — Context7 docs.
@@ -50,6 +52,8 @@ Apple product page / top drinks-commercial look. No video, no frame sequences, n
   DOM payoff (photo, name · price from `menu.ts`, "iced coffee" pill, squiggle arrow) sits on the page's cream.
 
 ## Scroll timeline (svh, POUR_RUN = 720, overlap 45)
+
+Camera column: M1–M8. Since round 4 the camera frames the whole glass throughout (`framing.ts`); only the dive is still top-down.
 
 | s (svh)   | beat        | what happens                                                                                 | camera                                   |
 | --------- | ----------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -340,3 +344,120 @@ Open after M8 (honest list):
 - Look: the milk's top still reads satin rather than wet; the espresso marbling is blotchy in a still frame (fine in
   motion); the studio's bright vertical card band is strong behind the glass on phones.
 - Landscape phone (740×360): the 3D "milk" word sits close to the top edge at s ≈ 300 (portrait and desktop are fine).
+
+## Round 4 — framing and fixes
+
+Brief: a product on a table — the whole glass always visible, ≥ ~25 % clean backdrop above the rim, landscape
+740×360 must fit (`framing-target.png` = the closest acceptable framing); look fixes; fewer and cheaper shaders;
+60 fps per beat; a tier step-down without a visible hitch.
+
+### Framing — C chosen
+
+`round-4-framing-options.webp`: three options × empty / milk mid-fall / finished × 360, 390, 1440, 740×360 (captured
+before this round's look fixes, so its espresso is the old blotchy one — it compares framing only).
+- A · farther back, centred (camera aims at the glass, el 9°, rim at 26 % from the top): even margins, but only just
+  the brief's 25 % of backdrop above the rim, and the tilted camera converges the glass's sides.
+- B · farther back, lower (el 10°, rim at 37 %): the tallest sky for the pours, but the sides still converge and the
+  lower eye shows less of the drink's surface.
+- **C · level camera + shift lens (el 15°, fov 24, glass 48 % of the height, rim at 32 % from the top)**: the camera
+  stays level and an off-axis frustum (a view camera's fall) puts the glass low, so its verticals stay straight like the
+  product photo; the higher eye shows the drink's surface (ice tops, the marbled top) on every beat; a third of the frame
+  above the rim is clean backdrop for the falling ice, the streams and the word. It fits 740×360 with the base and floor in.
+
+All three are one config each (`FRAMINGS` in `src/three/pour/framing.ts`); `FRAMING = "C"` picks the page's;
+`?framing=A|B|C` overrides it for a review (dev and production). The camera's distance is solved every frame from the
+glass's real projected rim and base circles (height share, capped by a width share on narrow phones); its life (slow
+orbit, slow push, drift) is small by construction, so the glass can never leave the frame. The dive lands on this
+wide shot. Ice drop windows were re-timed so every cube is let go above the frame's top edge (`scripts/pour-ice.mjs`,
+`ice-rest.ts` regenerated) and both streams start above it (`topEdgeY`, `drink.ts` streamTop). The 3D words stand
+behind the glass at the rim's height; the cameo and the payoff are unchanged.
+
+### Look fixes
+
+- Espresso as ink in milk, not blotches: one concentration field (`espresso()` in `liquid.tsx`) — a veil from warped
+  noise, feathered edges, a band under the surface that grows with the pour, curtains and wisps hanging from it, a
+  landing plume; after the pour it settles into soft caramel layers (like the product photo). The darkest ramp tone was
+  desaturated (it read red at the band's edges); no orange hot spots left. Marbling is integrated along the refracted
+  view ray (`espAlong`, 2 / 3 / 4 steps by tier).
+- Wet milk top: a crisp mirror of the studio plus two strip-softbox lines, a thin meniscus ring at the glass wall,
+  ripple rings where a stream lands. Once the espresso is in, the top mirrors less (it read grey at the camera's grazing
+  angle) and shows the caramel foam.
+- Glass: the back wall's reflection weighs the cards down (the strong vertical band is now two thin strip lines); side
+  strip highlights stay on the front wall; the dotted rim highlight (specular aliasing on the bead) is gone —
+  roughness widens with `fwidth(N)`.
+- Ice reads as ice from the distance: a floating cube refracts the drink's surface (the ray meets the surface plane)
+  instead of the floor under it (it read as a dark hole); a thin silhouette rim line; the top two cubes stand clear of
+  the drink (`liftAt` 0.11 below the ice top, final 1.17 < rim 1.32).
+
+### Shaders — fewer, cheaper, compiled in order
+
+- Every pour material is a `RawShaderMaterial` (GLSL3) through `rawMaterial()` (`glsl.ts`): three keys a raw program by
+  its source, so one program serves the screen and the refraction-buffer pass (`uScreen`: tone map + sRGB + dither on
+  screen, linear into the buffer). Tone map = three r187's Neutral × exposure, our own copy.
+- Tiers are shared uniform objects (`tier` in `shared.ts`: `uHasRefraction`, `uCA`, `uSteps`), never defines; the
+  streams use one program with `uPart` / `uKind`; the goat's paints one program. 29 pour programs → 11 (page: 17).
+- Noise is a baked 32³ RGBA `Data3DTexture` (`noise3d.ts`), one fetch instead of ALU noise.
+- ANGLE's D3D compiler (fxc) inlines every call: ~6 ms per inlined `softRect`. One `espAlong` / `iceSdf` per liquid
+  fragment, one `shadeBead` per glass fragment, rough terms through `studioDiffuse(N)` (a lobe fit of the cards)
+  instead of `studioEnv(N, rough)`.
+- Precompile: meshes sorted by need (studio, mask, overlay, glass, words, ice, drops, liquid, streams, goat), one
+  `compileAsync` each, in parallel (KHR_parallel_shader_compile), then three's first-use checks in idle time as in M8.
+
+Compile, desktop high, Iris Xe / ANGLE D3D11 (`compile.js`: fresh context, a nonce in every shader = cold):
+| | before | raw programs | call-site cuts |
+| --- | --- | --- | --- |
+| cold (2 runs) | 9598 / 8230 ms | 2037 / 2197 | **1076 / 1135** |
+| warm | 487 | 166 / 157 | **179 / 214** |
+
+Per program, serial, cold: glass 1667 → 602 ms · liquid 3095 → 478 · ice 1485 → 419 · drops 238 · streams 243 ·
+studio 195 · goat 158 · overlay 67 · goat shadow 30 · words 28 · mask 6. Cold, intro end (Esc) → `live` 1.7–1.8 s,
+so a visitor who waits ~3 s on the hero gets the 3D; the stills only show on a failed program or no WebGL (no timeout).
+
+### Tier step-down
+
+Nothing compiles on a level change any more (all tiers share programs). The refraction buffer and the 3D words are
+decided at the tier the pour starts on and kept for the visit; a step down while the pour is on screen eases
+`tier.uHasRefraction` and `uCA` over 0.6 s, and the glass, ice, drops and goat blend their buffered and analytic looks
+(off screen it just switches). The pass skips its draw once the blend reaches 0. `__stageLevel(n)` (dev only) forces a
+level for QA. Measured mid-espresso, worst frames: desktop 3 → 2 → 1: none over 25 ms (a first run showed one 336 ms
+frame right after a screenshot capture; not repeatable). Phone 360, 4× CPU: 3 → 2 none · 2 → 1 one 34 ms frame (one run
+89 ms; that step also drops the DPR 1.5 → 1 and the finish, the DPR alone measured clean) · 1 → 0 none.
+
+### Numbers
+
+FPS (mean per beat, 3 s scrub each, level held unless auto; headless Chromium on this laptop, whose blank-page rAF
+ceiling is ~49–57):
+| run | hero | dive | ice | milk | espresso | finish |
+| --- | --- | --- | --- | --- | --- | --- |
+| desktop 1440 high — round 3 | — | 52.4 | 53.0 | 48.8 | 42.7 | 51.2 |
+| desktop 1440 high — round 4 | 56.5 | 56.0 | 56.3 | 55.6 | 55.7 | 55.9 |
+| phone 360 4× auto — round 3 | — | 41.6 | 35.6 | 33.6 | 33.8 | 35.4 |
+| phone 360 4× auto (level 3, DPR 1.25) — round 4 | 57.0 | 56.8 | 56.7 | 56.8 | 56.6 | 55.4 |
+| phone high — round 3 → 4 | — | 36.2 → 56.1 | 33.2 → 56.4 | 27.0 → 56.9 | 33.1 → 56.5 | 38.4 → 56.3 |
+| phone mid — round 3 → 4 | — | 46.4 → 55.6 | 38.8 → 56.0 | 32.7 → 56.0 | 38.4 → 56.5 | 38.0 → 53.7 |
+| phone low — round 3 → 4 | — | 45.5 → 53.8 | 46.1 → 54.0 | 40.8 → 55.2 | 39.8 → 56.4 | 40.2 → 55.9 |
+
+Desktop p95 18.5 ms = the same as the idle hero (the frame ceiling, not the pour). Phone CPU per frame (milk, 4×):
+low rAF 11.3 → 4.4 ms, render 5.7 → 2.2 ms; draw calls 8 (low) / 13 (mid, high), was ≤ 26–28.
+Lower tiers are cheaper where it counts: low has no buffer pass, 2 marbling steps, DOM words.
+
+Bytes: pour chunk 88.53 KB / 31.43 KB gz → 98.22 KB / 35.37 KB gz (own tone map, studioDiffuse, the ink field);
+initial JS unchanged 411.20 KB / 138.84 KB gz; CSS 7.89 KB gz. Stills re-captured from the new look (phone avif / webp,
+desktop avif / webp): ice 9.8 / 15.5, 8.3 / 13.4 · milk 9.1 / 14.2, 8.5 / 12.6 · espresso 11.3 / 16.8, 9.2 / 13.8 KB.
+
+Checks (dev server): strips of every beat at 360, 390, 1440, 740×360 (+ 768 looked at), frame sequences, low tier at
+360 / 1440 / 740×360, reduced motion (stills stacked, no canvas work, no errors), no WebGL (no canvas, each beat's
+still, the payoff, no errors), resize matrix mid-pour 1440 → 768×1024 → 390 → 740×360 → 360 → 1440 (s 250.0 → 250.2,
+live throughout, framing re-solved), console clean apart from R3F's own `THREE.Clock` warning.
+`scripts/pour-stills-capture.js` now targets `localhost` (Vite listened on IPv6 only; 127.0.0.1 was refused).
+
+Sheets: `round-4-framing-options.webp`, `round-4-strips.webp` (every beat × 360, 390, 1440, 740×360),
+`round-4-sequences.webp` (ice drop, milk entering from the top edge, espresso marbling; 390×844).
+
+Weak spots left (honest):
+- Desktop numbers sit at the headless browser's frame ceiling here; a real 60 Hz desktop and a real phone GPU are
+  not measured. The mid-tier phone finish had one 478 ms frame in one run (not in the rerun: GC or the payoff decode).
+- At 1440 the glass is ~half the screen's height: product-shot honest, but the marbling is small on a big monitor.
+- Ice above the drink's surface refracts an approximation (the surface plane's flat milk tone on low).
+- The 2 → 1 step can still cost one frame (34–89 ms at 4× CPU), from the DPR + finish change, not the pour.
+- A pour that starts on low never gets the refraction buffer later in the same visit (a step up keeps the analytic glass).

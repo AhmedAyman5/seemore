@@ -4,11 +4,12 @@ import * as THREE from "three";
 
 import { pourView } from "@/lib/pour-plan";
 
-import { DITHER, NOISE, SHARED_PARS, STUDIO } from "./glsl";
+import { GLASS } from "./glass-shape";
+import { NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
 import { ICE } from "./ice-rest";
 import { roundedCubeGrid } from "./ice-shape";
 import { DROP_COUNT, dropPose, icePose, newPose } from "./motion";
-import { drive, sharedUniforms } from "./shared";
+import { drive, sharedUniforms, tier } from "./shared";
 
 // The ice: six rounded cubes in one instanced draw. Opaque: each cube draws
 // what is behind it itself, bent the way a real cube bends it — the ray
@@ -21,6 +22,9 @@ import { drive, sharedUniforms } from "./shared";
 // Poses: motion.ts, settled offline by scripts/pour-ice.mjs.
 
 const iceVertex = /* glsl */ `
+  in vec3 position;
+  in vec3 normal;
+  in mat4 instanceMatrix;
   attribute vec3 aHalf;
   attribute float aRound;
   attribute float aSeed;
@@ -59,6 +63,7 @@ const iceFragment = /* glsl */ `
   uniform sampler2D uRefraction;
   uniform float uHasRefraction;
   uniform mat4 uViewProj;
+  uniform vec4 uDrink;   // x: the drink's level (world y; the glass turns about y only)
   varying vec3 vPos;
   varying vec3 vNrm;
   varying vec3 vObj;
@@ -72,7 +77,7 @@ const iceFragment = /* glsl */ `
 
   ${NOISE}
   ${STUDIO}
-  ${DITHER}
+  ${OUTPUT}
 
   // leaving the box (half extents h) from inside along rd: the distance, and the rounded normal where it leaves
   float boxExit(vec3 ro, vec3 rd, vec3 h, float r, out vec3 nOut) {
@@ -85,12 +90,26 @@ const iceFragment = /* glsl */ `
     return tm;
   }
 
-  // what the ray leaving the cube at p along d meets: the buffer where it lands (~1.3 behind: the words, the wall)
+  // what the ray leaving the cube at p along d meets: a cube floating in the drink looks down into it
+  // (where the ray meets the surface), otherwise the buffer ~1.3 behind (the words, the wall)
   vec3 behindAt(vec3 p, vec3 d, float rough) {
-    vec4 clip = uViewProj * vec4(p + d * 1.3, 1.0);
-    vec2 uv = clamp(clip.xy / max(clip.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
-    vec3 buffered = texture2D(uRefraction, uv).rgb;
-    return mix(studioEnv(d, rough) * 0.8, buffered, uHasRefraction);
+    float t = 1.3;
+    bool drink = uDrink.x > ${(GLASS.base + 0.002).toFixed(4)} && d.y < -0.05;
+    if (drink) t = clamp((uDrink.x - p.y) / d.y, 0.0, 1.3);
+    // (one exit: fxc warns about a value it thinks may be unset after an early return)
+    vec3 col = vec3(0.0);
+    if (uHasRefraction > 0.0) {
+      vec4 clip = uViewProj * vec4(p + d * t, 1.0);
+      vec2 uv = clamp(clip.xy / max(clip.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
+      col = textureLod(uRefraction, uv, 0.0).rgb;
+    }
+    if (uHasRefraction < 1.0) {
+      // low: no buffer — the drink's lit milk below, the studio's cards elsewhere (blended while the
+      // tier changes on screen)
+      vec3 low = drink ? vec3(0.66, 0.635, 0.59) * (0.35 + 0.65 * uLights.x) : studioEnv(d, rough) * 0.8;
+      col = mix(low, col, uHasRefraction);
+    }
+    return col;
   }
 
   void main() {
@@ -129,7 +148,8 @@ const iceFragment = /* glsl */ `
     }
     vec3 dW = normalize(vRot * rOut);
     vec3 pW = vCenter + vRot * pE;
-    vec3 behind = trapped > 0.5 ? studioEnv(dW, mix(0.12, 0.45, tiny)) * 0.9 : behindAt(pW, dW, 0.15);
+    // (trapped light shows the studio mirrored inside: the surface's own reflection stands in for it)
+    vec3 behind = trapped > 0.5 ? refl * 0.9 : behindAt(pW, dW, 0.15);
     // clear ice is faintly cyan, more so through more of it
     vec3 tint = exp(-vec3(0.9, 0.26, 0.16) * path);
 
@@ -164,10 +184,10 @@ const iceFragment = /* glsl */ `
           vec3 rel = qr / ca;
           // feathers, mostly vertical (the way the water froze), broken up finely; no two cubes alike
           // (not radiating from the heart: that read as a starburst)
-          float feather = gnoise(q * vec3(16.0, 6.0, 16.0) + vSeed * 13.0) + 0.45 * gnoise(q * 64.0 + vSeed * 7.0);
+          float feather = noise4(q * vec3(16.0, 6.0, 16.0) + vSeed * 13.0).w + 0.45 * noise4(q * 64.0 + vSeed * 7.0).x;
           dens += smoothstep(1.0, 0.2, length(rel)) * smoothstep(-0.3, 0.45, feather);
           // strings of tiny bubbles, stretched the way the water froze (up)
-          bubbles += smoothstep(0.44, 0.62, gnoise(q * vec3(120.0, 30.0, 120.0) + vSeed * 31.0));
+          bubbles += smoothstep(0.44, 0.62, noise4(q * vec3(120.0, 30.0, 120.0) + vSeed * 31.0).y);
         }
         dens /= 3.0;
         // some cubes are nearly clear, some milky at heart
@@ -189,7 +209,8 @@ const iceFragment = /* glsl */ `
         if (tc > 0.0 && tc < t1) {
           vec3 q = vObj + rIn * tc;
           crack = smoothstep(0.08, 0.32, gnoise(q * 16.0 + vSeed * 3.0)) * (1.0 - smoothstep(0.5, 0.85, length(q / vHalf)));
-          crackCol = studioEnv(normalize(vRot * reflect(rIn, nc)), 0.06) * 0.4 * crack;
+          // (it mirrors the cards: the surface's reflection, dimmer, stands in — one studioEnv per cube)
+          crackCol = refl * 0.4 * crack;
         }
       }
     }
@@ -200,18 +221,20 @@ const iceFragment = /* glsl */ `
     trans += lightIn * bubbles * 0.8 * (1.0 - 0.5 * cloud);
     trans = trans * (1.0 - 0.35 * crack) + crackCol;
     vec3 col = refl * F + trans * (1.0 - F);
-    // the bevels glow with the soft boxes they face
-    col += (studioEnv(N, 0.55) * 0.35 + lightIn * 0.12) * bevel;
+    // the bevels glow with the soft boxes they face (from a distance, these lines are what says "ice")
+    col += (studioDiffuse(N) * 0.5 + lightIn * 0.16) * bevel;
+    // the side strips draw a cool line down the cube's silhouette
+    col += RIM_COLOR * pow(1.0 - NdV, 4.0) * 0.35 * uLights.y;
 
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    gl_FragColor = pourOut(col, 1.0);
   }
 `;
 
 // ---- the drops flicked off by the first strike: tiny water lenses
 const dropVertex = /* glsl */ `
+  in vec3 position;
+  in vec3 normal;
+  in mat4 instanceMatrix;
   varying vec3 vPos;
   varying vec3 vNrm;
   void main() {
@@ -230,7 +253,7 @@ const dropFragment = /* glsl */ `
   varying vec3 vPos;
   varying vec3 vNrm;
   ${STUDIO}
-  ${DITHER}
+  ${OUTPUT}
   void main() {
     vec3 N = normalize(vNrm);
     vec3 V = normalize(cameraPosition - vPos);
@@ -239,17 +262,15 @@ const dropFragment = /* glsl */ `
     vec3 R = reflect(-V, N);
     vec3 refl = studioEnv(R, 0.02);
     vec3 Nv = normalize((viewMatrix * vec4(N, 0.0)).xyz);
-    vec3 behind = uHasRefraction > 0.5
-      ? texture2D(uRefraction, clamp(viewUv() + Nv.xy * 0.03 * vec2(uViewport.w / uViewport.z, 1.0), 0.002, 0.998)).rgb
-      : studioEnv(refract(-V, N, 0.75), 0.2) * 0.8;
+    vec3 behind = vec3(0.0);
+    if (uHasRefraction > 0.0) behind = textureLod(uRefraction, clamp(viewUv() + Nv.xy * 0.03 * vec2(uViewport.w / uViewport.z, 1.0), 0.002, 0.998), 0.0).rgb;
+    if (uHasRefraction < 1.0) behind = mix(studioEnv(refract(-V, N, 0.75), 0.2) * 0.8, behind, uHasRefraction);
     // a drop on a dark set is its catch-lights: the key and the top light as sharp dots, a bright rim
-    vec3 col = (refl * 1.6 + studioEnv(R, 0.25) * 0.6) * max(F, 0.12) + behind * (1.0 - F) * vec3(0.94, 0.98, 1.0) * 1.2;
+    // (the sharp mirror a little stronger stands in for a second, blurred one: one studioEnv less)
+    vec3 col = refl * 2.0 * max(F, 0.12) + behind * (1.0 - F) * vec3(0.94, 0.98, 1.0) * 1.2;
     col += KEY_COLOR * 9.0 * pow(max(dot(R, KEY_DIR), 0.0), 60.0) * uLights.x;
     col += vec3(1.0, 0.98, 0.95) * 5.0 * pow(max(R.y, 0.0), 40.0) * uLights.z;
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    gl_FragColor = pourOut(col, 1.0);
   }
 `;
 
@@ -258,7 +279,7 @@ const matrix = new THREE.Matrix4();
 const unit = new THREE.Vector3(1, 1, 1);
 const scaled = new THREE.Vector3();
 
-export function Ice({ refraction }: { refraction: boolean }) {
+export function Ice() {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dropsRef = useRef<THREE.InstancedMesh>(null);
 
@@ -279,20 +300,23 @@ export function Ice({ refraction }: { refraction: boolean }) {
     geometry.setAttribute("aHalf", new THREE.InstancedBufferAttribute(half, 3));
     geometry.setAttribute("aRound", new THREE.InstancedBufferAttribute(round, 1));
     geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 1));
-    const material = new THREE.ShaderMaterial({
+    const material = rawMaterial({
       vertexShader: iceVertex,
       fragmentShader: iceFragment,
-      uniforms: sharedUniforms({ uHasRefraction: { value: refraction ? 1 : 0 }, uViewProj: drive.uViewProj }),
+      uniforms: sharedUniforms({ uHasRefraction: tier.uHasRefraction, uViewProj: drive.uViewProj, uDrink: drive.uDrink }),
     });
+    material.name = "pour-ice";
 
     const dropGeometry = new THREE.SphereGeometry(1, 14, 10);
-    const dropMaterial = new THREE.ShaderMaterial({
+    const dropMaterial = rawMaterial({
       vertexShader: dropVertex,
       fragmentShader: dropFragment,
-      uniforms: sharedUniforms({ uHasRefraction: { value: refraction ? 1 : 0 } }),
+      uniforms: sharedUniforms({ uHasRefraction: tier.uHasRefraction }),
     });
+    dropMaterial.name = "pour-ice-drops";
     return { geometry, material, dropGeometry, dropMaterial };
-  }, [refraction]);
+  }, []);
+
 
   useEffect(
     () => () => {

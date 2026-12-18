@@ -11,7 +11,16 @@ export const shared = {
   uLights: { value: new THREE.Vector4(0, 0, 0, 0.12) },
   uSweep: { value: new THREE.Vector4(0, 0, 0.09, 0) },
   uViewport: { value: new THREE.Vector4(0, 0, 1, 1) },
-  uDither: { value: 1 },
+  /** the sweep strip's direction and frame (from uSweep.x, set per frame) */
+  uSweepDir: { value: new THREE.Vector3(0, 0, 1) },
+  uSweepRight: { value: new THREE.Vector3(-1, 0, 0) },
+  uSweepUp: { value: new THREE.Vector3(0, 1, 0) },
+  /** 1: drawing to the screen (tone map, sRGB, dither); 0: into the refraction buffer (linear) */
+  uScreen: { value: 1 },
+  /** the stage's exposure (our shaders tone map themselves: glsl.ts OUTPUT) */
+  uExposure: { value: 1 },
+  /** the baked 3D noise volume every pour shader samples (noise3d.ts), set when the scene mounts */
+  uNoise: { value: null as THREE.Data3DTexture | null },
   /** the refraction buffer (mid/high); null on low */
   uRefraction: { value: null as THREE.Texture | null },
 };
@@ -52,6 +61,20 @@ export const drive = {
 };
 
 /** render targets the scene owns (the precompile binds the buffer once) */
+/**
+ * The quality tier, as uniforms (round 4): every material reads these same
+ * objects, the scene writes them when the tier changes — stepping down never
+ * builds a program, so it cannot hitch.
+ */
+export const tier = {
+  /** 1 on mid/high: the refraction buffer is drawn (glass, ice, goat sample it) */
+  uHasRefraction: { value: 1 },
+  /** high: the glass's chromatic aberration */
+  uCA: { value: 0 },
+  /** samples along the eye's ray into the drink: low 2, mid 3, high 4 */
+  uSteps: { value: 4 },
+};
+
 export const targets = {
   refraction: null as THREE.WebGLRenderTarget | null,
 };

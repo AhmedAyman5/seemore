@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import { GLASS } from "./glass-shape";
-import { DITHER, NOISE, SHARED_PARS, STUDIO } from "./glsl";
+import { NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
 import { drive, REFRACT_LAYER, sharedUniforms } from "./shared";
 
 // The seamless sweep: a floor that curves up into the back wall, deep brand
@@ -72,6 +72,8 @@ function sweepGeometry(): THREE.BufferGeometry {
 }
 
 const vertexShader = /* glsl */ `
+  in vec3 position;
+  in vec3 normal;
   attribute float aW;
   varying vec3 vPos;
   varying vec3 vNrm;
@@ -98,7 +100,7 @@ const fragmentShader = /* glsl */ `
 
   ${NOISE}
   ${STUDIO}
-  ${DITHER}
+  ${OUTPUT}
 
   const float R0 = ${GLASS.r0.toFixed(4)};
   const float R1 = ${GLASS.r1.toFixed(4)};
@@ -193,10 +195,7 @@ const fragmentShader = /* glsl */ `
       col += env * F * floorness * (1.0 - occl * 0.7);
     }
 
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    gl_FragColor = pourOut(col, 1.0);
   }
 `;
 
@@ -210,7 +209,8 @@ export function Studio() {
       uColumn: drive.uColumn,
       uS: drive.uS,
     });
-    const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms });
+    const material = rawMaterial({ vertexShader, fragmentShader, uniforms });
+    material.name = "pour-studio";
     return { geometry, material };
   }, []);
   useEffect(

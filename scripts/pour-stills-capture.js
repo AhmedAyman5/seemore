@@ -14,7 +14,7 @@ async (page) => {
   // over the stills): the ice settled, the milk poured, the espresso marbled.
   // Phone stills are 720×1280, desktop 1600×900 (the 3D frames by aspect only).
 
-  const BASE = "http://127.0.0.1:5173";
+  const BASE = "http://localhost:5173"; // (Vite listens on localhost, which can be IPv6 only: not 127.0.0.1)
   const OUT = "source-assets/reference/pour-3d/stills";
   const STILLS = { ice: 203, milk: 321, espresso: 516 };
   const SIZES = { phone: [720, 1280], desktop: [1600, 900] };

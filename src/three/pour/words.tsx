@@ -4,47 +4,53 @@ import * as THREE from "three";
 
 import { pourPlan, pourSteps, pourView, type PourBeatId } from "@/lib/pour-plan";
 
-import { cameraAt, fitDistance, wordSlideAt } from "./choreo";
-import { REFRACT_LAYER } from "./shared";
+import { wordSlideAt } from "./choreo";
+import { applyCameraPose, cameraPoseAt, newCameraPose } from "./framing";
+import { GLASS } from "./glass-shape";
+import { OUTPUT, rawMaterial, SHARED_PARS } from "./glsl";
+import { REFRACT_LAYER, sharedUniforms } from "./shared";
 
-// The beat words, drawn in the studio: cream CS Lamont standing behind the
-// glass — so the glass, the ice and the liquid bend them. Each
-// word is placed from its own beat's camera (where it should sit on screen,
-// how wide), then stays put in 3D: the camera's moves give it parallax. It
-// rises through a line mask and leaves upward, with the DOM words' eases.
-// The DOM keeps the same words for screen readers (and shows them on low).
+// The beat words, drawn in the studio: big CS Lamont standing on the back
+// wall behind the glass, over its rim — like a masthead behind a cover's
+// subject: the glass hides and bends their feet. Quiet, tone-on-tone cream:
+// the ice and the streams that fall in front of them stay the brightest
+// things on screen. Centred on the glass, as wide as the screen allows, then
+// fitted: across its whole window, with the camera's life, every word stays
+// inside the screen with a safe margin. It
+// stays put in 3D (the camera's moves give it a little parallax), rises
+// through a line mask and leaves upward, with the DOM words' eases. The DOM
+// keeps the same words for screen readers (and shows them on low).
 
 const FONT = '400 200px "CS Lamont", "Bricolage Grotesque", sans-serif';
 
 /** the plane the words stand on: behind the glass, in front of the sweep's cove (which would hide their feet) */
 const WORD_Z = -1.3;
 
-type Place = { s: number; y: number; width: number };
-
-/** where each word sits in its beat's frame: s to frame it at, centre y (−1..1 of the frame), the text's share of the frame's width */
-const PLACE: Record<"portrait" | "landscape", Record<PourBeatId, Place>> = {
-  portrait: {
-    ice: { s: 160, y: 0.22, width: 0.5 },
-    milk: { s: 250, y: 0.4, width: 0.62 },
-    espresso: { s: 384, y: 0.62, width: 0.74 },
-  },
-  landscape: {
-    ice: { s: 160, y: 0.16, width: 0.27 },
-    milk: { s: 250, y: 0.26, width: 0.33 },
-    espresso: { s: 400, y: 0.3, width: 0.46 },
-  },
-};
+/** each word's text spans this share of the screen's width (then the safe frame may shrink it) */
+const WORD_SHARE = { portrait: 0.86, landscape: 0.42 };
+/** the words' baseline sits this far under the rim's centre line (share of the row's height): the glass bends their feet */
+const WORD_DIP = 0.07;
+/** where the baseline is drawn in a row (share of the row's height from its top) */
+const BASELINE = 0.74;
+/** every word stays this far inside the screen (share of its width / height) */
+const SAFE = 0.06;
+/** quiet, tone-on-tone: the page's cream at this opacity over the navy studio (a pale blue; the streams stay the brightest things) */
+const WORD_ALPHA = 0.3;
 
 const vertexShader = /* glsl */ `
+  in vec3 position;
+  in vec2 uv;
   varying vec2 vUv;
   void main() {
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
   }
 `;
 
-// cream, written as display-exact colour (no tone mapping): AA against the navy
+// cream at a low opacity, display-exact (no tone mapping): a pale tone of the navy behind it
 const fragmentShader = /* glsl */ `
+  ${SHARED_PARS}
+  ${OUTPUT}
   uniform sampler2D uAtlas;
   uniform vec3 uRow;     // x: row start (v), y: row height (v), z: slide (−1 below → 0 → +1 above)
   uniform vec3 uColor;
@@ -55,8 +61,7 @@ const fragmentShader = /* glsl */ `
     if (y < 0.0 || y > 1.0) discard;
     float a = texture2D(uAtlas, vec2(vUv.x, uRow.x + y * uRow.y)).a;
     if (a < 0.002) discard;
-    gl_FragColor = vec4(uColor * uDim, a);
-    #include <colorspace_fragment>
+    gl_FragColor = pourOutDisplay(uColor, a * uDim);
   }
 `;
 
@@ -80,8 +85,14 @@ function buildAtlas(width: number) {
   const rows = pourSteps.map((st, i) => {
     const m = ctx.measureText(st.word);
     // baseline low in the row: room above for the cap height, below for descenders (the "p")
-    ctx.fillText(st.word, width / 2, rowH * i + rowH * 0.74);
-    return { id: st.id, textWidth: m.width / width };
+    ctx.fillText(st.word, width / 2, rowH * i + rowH * BASELINE);
+    return {
+      id: st.id,
+      textWidth: m.width / width,
+      // the ink's reach above and below the baseline (share of the row's height): what must stay on screen
+      ascent: Math.min(BASELINE, m.actualBoundingBoxAscent / rowH),
+      descent: Math.min(1 - BASELINE, m.actualBoundingBoxDescent / rowH),
+    };
   });
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
@@ -91,32 +102,75 @@ function buildAtlas(width: number) {
   return { texture, rows, rowH, width };
 }
 
-const cam = new THREE.Vector3();
-const tgt = new THREE.Vector3();
-const dir = new THREE.Vector3();
-const right = new THREE.Vector3();
-const up = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
+const camera = new THREE.PerspectiveCamera();
+const pose = newCameraPose();
+const ndc = new THREE.Vector3();
+const ray = new THREE.Vector3();
+const corner = new THREE.Vector3();
 
-/** where a beat's camera puts a point of the back wall: centre y share of the frame → world, and the frame's width there */
-function placeOnWall(s: number, yShare: number, aspect: number) {
-  const pose = cameraAt(s);
-  const dist = fitDistance(pose.fitW, pose.fitH, pose.fov, aspect);
-  const az = (pose.az * Math.PI) / 180;
-  const el = (pose.el * Math.PI) / 180;
-  tgt.set(pose.tx, pose.ty, pose.tz);
-  cam.set(pose.tx + Math.sin(az) * Math.cos(el) * dist, pose.ty + Math.sin(el) * dist, pose.tz + Math.cos(az) * Math.cos(el) * dist);
-  dir.subVectors(tgt, cam).normalize();
-  right.crossVectors(dir, UP).normalize();
-  up.crossVectors(right, dir);
-  const t = Math.tan((pose.fov * Math.PI) / 360);
-  // the ray through (0, yShare) of the frame, to the wall plane
-  const ray = dir.clone().addScaledVector(up, yShare * t).normalize();
-  const k = (WORD_Z - cam.z) / ray.z;
-  const point = cam.clone().addScaledVector(ray, k);
-  const depth = point.clone().sub(cam).dot(dir);
-  const frameWidth = 2 * depth * t * aspect;
-  return { point, frameWidth };
+/** frame the camera as it is at s (no lens: the words are never on screen during the dive) */
+function cameraAt(s: number, aspect: number) {
+  cameraPoseAt(s, aspect, null, null, pose);
+  applyCameraPose(camera, pose, aspect);
+}
+
+/** the point of the words' plane under screen point (x, y) in NDC */
+function onWall(x: number, y: number, out: THREE.Vector3) {
+  ray.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+  return out.copy(camera.position).addScaledVector(ray, (WORD_Z - camera.position.z) / ray.z);
+}
+
+type Fit = { x: number; y: number; z: number; width: number; height: number };
+type Row = { id: PourBeatId; textWidth: number; ascent: number; descent: number };
+
+const baseline = new THREE.Vector3();
+
+/**
+ * Place the three words for this aspect: centred on the glass, their baseline
+ * just under the rim (the glass bends their feet), each spanning WORD_SHARE of
+ * the width — then shrunk about that baseline until its ink stays SAFE inside
+ * the screen across its whole window (the camera moves a little meanwhile).
+ */
+function placeWords(aspect: number, rows: Row[], rowAspect: number): Map<PourBeatId, Fit> {
+  const portrait = aspect < 0.9;
+  const fits = new Map<PourBeatId, Fit>();
+  const lim = 1 - 2 * SAFE;
+  for (const row of rows) {
+    const [a, b, c, d] = pourPlan.words[row.id];
+    // its anchor: where the rim's centre is on screen at the middle of its window, carried back to the wall
+    cameraAt((b + c) / 2, aspect);
+    ndc.set(0, GLASS.height, 0).project(camera);
+    const left = onWall(-1, ndc.y, new THREE.Vector3());
+    const right = onWall(1, ndc.y, new THREE.Vector3());
+    const frameWidth = left.distanceTo(right);
+    let width = (frameWidth * WORD_SHARE[portrait ? "portrait" : "landscape"]) / row.textWidth;
+    let height = width / rowAspect;
+    const anchor = onWall(ndc.x, ndc.y, new THREE.Vector3());
+    const base = { x: anchor.x, y: anchor.y - WORD_DIP * height };
+    // the largest scale (≤ 1) about the baseline that keeps the ink inside the safe frame at every moment it shows
+    let k = 1;
+    for (let s = a; s <= d; s += 3) {
+      cameraAt(s, aspect);
+      const b0 = baseline.set(base.x, base.y, WORD_Z).project(camera);
+      const bx = b0.x;
+      const by = b0.y;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const y = sy > 0 ? row.ascent * height : -row.descent * height;
+        corner.set(base.x + (sx * width * row.textWidth) / 2, base.y + y, WORD_Z).project(camera);
+        for (const [cc, m] of [[corner.x, bx], [corner.y, by]] as const) {
+          const dc = cc - m;
+          if (Math.abs(dc) < 1e-6) continue;
+          const room = (dc > 0 ? lim - m : -lim - m) / dc;
+          k = Math.min(k, Math.max(0.2, room));
+        }
+      }
+    }
+    width *= k;
+    height *= k;
+    // the quad's middle sits (0.5 − (1 − BASELINE)) of its height above the baseline
+    fits.set(row.id, { x: base.x, y: base.y + (BASELINE - 0.5) * height, z: WORD_Z, width, height });
+  }
+  return fits;
 }
 
 /** the atlas is drawn once: wait for CS Lamont (never a fallback font baked into the texture) */
@@ -143,19 +197,19 @@ function WordsInWall({ atlasWidth }: { atlasWidth: number }) {
   const words = useMemo<WordMesh[]>(() => {
     const plane = new THREE.PlaneGeometry(1, 1);
     return atlas.rows.map((row, i) => {
-      const material = new THREE.ShaderMaterial({
+      const material = rawMaterial({
         vertexShader,
         fragmentShader,
-        uniforms: {
+        uniforms: sharedUniforms({
           uAtlas: { value: atlas.texture },
           uRow: { value: new THREE.Vector3(1 - (i + 1) / atlas.rows.length, 1 / atlas.rows.length, -1) },
           uColor: { value: new THREE.Color(0xfcf9f2) },
-          uDim: { value: 1 },
-        },
+          uDim: { value: WORD_ALPHA },
+        }),
         transparent: true,
         depthWrite: false,
-        toneMapped: false,
       });
+      material.name = "pour-words";
       const mesh = new THREE.Mesh(plane, material);
       mesh.renderOrder = -5;
       mesh.frustumCulled = false;
@@ -174,20 +228,15 @@ function WordsInWall({ atlasWidth }: { atlasWidth: number }) {
     [atlas, words],
   );
 
-  // place each word for this screen's aspect (on mount and on real resizes)
+  // place the words for this screen's aspect (on mount and on real resizes)
   useEffect(() => {
     const aspect = size.width / Math.max(1, size.height);
+    const fits = placeWords(aspect, atlas.rows, atlas.width / atlas.rowH);
     for (const w of words) {
-      const place = PLACE[aspect < 0.9 ? "portrait" : "landscape"][w.id];
-      const { point, frameWidth } = placeOnWall(place.s, place.y, aspect);
-      const row = atlas.rows.find((r) => r.id === w.id);
-      const textShare = row ? row.textWidth : 1;
-      // the row is wider than its text: scale so the TEXT spans the wanted share
-      const width = (frameWidth * place.width) / textShare;
-      const height = width / w.aspect;
-      // never below the floor: the row's lower edge stays above it
-      w.mesh.position.set(point.x, Math.max(point.y, height * 0.5 + 0.03), point.z);
-      w.mesh.scale.set(width, height, 1);
+      const fit = fits.get(w.id);
+      if (!fit) continue;
+      w.mesh.position.set(fit.x, fit.y, fit.z);
+      w.mesh.scale.set(fit.width, fit.height, 1);
     }
   }, [size.width, size.height, words, atlas]);
 

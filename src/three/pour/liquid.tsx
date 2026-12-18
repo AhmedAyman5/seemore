@@ -5,9 +5,8 @@ import * as THREE from "three";
 import { pourView } from "@/lib/pour-plan";
 
 import { GLASS, innerRadius } from "./glass-shape";
-import { DITHER, MILK, NOISE, SHARED_PARS, STUDIO } from "./glsl";
-import { createNoiseVolume } from "./noise3d";
-import { drive, REFRACT_LAYER, sharedUniforms } from "./shared";
+import { MILK, NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
+import { drive, REFRACT_LAYER, sharedUniforms, tier } from "./shared";
 
 // The drink inside the glass: one closed body (its side against the glass,
 // its surface, its floor) whose shape follows drive.uDrink every frame — the
@@ -77,7 +76,7 @@ const GLASS_GLSL = /* glsl */ `
 `;
 
 const vertexShader = /* glsl */ `
-  attribute vec3 aPart;
+  in vec3 aPart;
   uniform vec4 uDrink;
   varying vec3 vLocal;
   varying vec3 vPos;
@@ -130,9 +129,9 @@ const fragmentShader = /* glsl */ `
   uniform mat4 uIceInv[6];
   uniform vec4 uIceDim[6];
   uniform float uS;
-  uniform highp sampler3D uNoise;
+  uniform int uSteps;      // samples along the eye's ray into the drink (the tier: 2, 3, 4)
   uniform vec4 uEsp;       // presence, svh since it landed, swirl (rad), settle
-  uniform vec4 uEspShape;  // landing x, z (local), how deep its clouds reach, the dark layer's depth
+  uniform vec4 uEspShape;  // landing x, z (local), how deep its clouds reach, the caramel band's depth
   varying vec3 vLocal;
   varying vec3 vPos;
   varying vec3 vNrm;
@@ -145,7 +144,7 @@ const fragmentShader = /* glsl */ `
   ${NOISE}
   ${STUDIO}
   ${MILK}
-  ${DITHER}
+  ${OUTPUT}
 
   // signed distance to the nearest cube (glass-local)
   float iceSdf(vec3 p) {
@@ -165,9 +164,10 @@ const fragmentShader = /* glsl */ `
     float r = length(xz);
     float men = uDrink.z * exp(-(uDrink.y - r) / 0.01);
     float d = length(xz - uRipple.xy);
-    float rings = sin(d * 120.0 - uS * 1.9) * exp(-d * 6.0) * smoothstep(0.004, 0.03, d) * uRipple.z * 0.0016;
-    vec3 q = vec3(xz * 8.0, uS * 0.045);
-    float swell = (gnoise(q) + 0.5 * gnoise(q * 2.3 + 3.1)) * uRipple.w * 0.0026;
+    // fine rings running out from where the stream lands
+    float rings = sin(d * 150.0 - uS * 2.2) * exp(-d * 8.0) * smoothstep(0.003, 0.02, d) * uRipple.z * 0.0024;
+    vec4 n = noise4(vec3(xz * 8.0, uS * 0.045));
+    float swell = (n.x + 0.5 * n.y) * uRipple.w * 0.0026;
     float edge = 1.0 - smoothstep(uDrink.y - 0.035, uDrink.y - 0.004, r);
     return men + (rings + swell) * edge;
   }
@@ -175,10 +175,13 @@ const fragmentShader = /* glsl */ `
   vec3 toWorld(vec3 n) {
     return normalize(n.x * vAxisX + vec3(0.0, n.y, 0.0) + n.z * vAxisZ);
   }
+  vec3 toLocal(vec3 v) {
+    return vec3(dot(v, vAxisX), v.y, dot(v, vAxisZ));
+  }
 
-  // ---- the espresso: a concentration field c(p) in 0..1, swirled and sinking with s
-
-  vec4 nz(vec3 q) { return texture(uNoise, q) * 2.0 - 1.0; }
+  // ---- the espresso: a concentration c(p) in 0..1, like ink settling in water — a caramel band under
+  // the surface, soft veils hanging from its underside and fine feathery tendrils, all translucent;
+  // swirled and sinking with s, settling into the photo's soft layers after the pour
 
   float espresso(vec3 p) {
     float depth = uDrink.x - p.y;
@@ -187,186 +190,167 @@ const fragmentShader = /* glsl */ `
     float ca = cos(ang);
     float sa = sin(ang);
     vec3 q = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);
-    // the pattern slides down as it pours (svh since it landed)
     float sink = uEsp.y * 0.0035;
-    vec4 b = nz(q * vec3(1.2, 0.5, 1.2) + vec3(0.13, sink * 0.5, 0.71));
-    vec3 w = q + b.rgb * vec3(0.06, 0.02, 0.06);
-    // the columns meander as they go down
-    w.xz += nz(q * vec3(1.6, 2.6, 1.6) + vec3(0.5, sink * 0.8, 0.9)).rg * 0.05;
-    // plumes are columns hanging from the top: mostly a function of xz, slowly changing with height;
-    // finer wisps texture them
-    vec4 m = nz(w * vec3(2.3, 0.45, 2.3) + vec3(0.37, sink * 0.4, 0.05));
-    vec4 d = nz(w * vec3(6.0, 2.2, 6.0) + vec3(0.61, sink, 0.27));
-    float dl = length(p.xz - uEspShape.xy);
-    float land = exp(-dl / (0.05 + 0.4 * max(depth, 0.0)));
-    float f = m.a * 1.7 + b.a * 0.6 + land * 0.55 + d.a * 0.35;
-    // the dark layer spreads out from where it lands; its thickness and underside vary
-    float spread = 0.03 + 0.5 * (1.0 - exp(-uEsp.y / 14.0));
-    float cover = 1.0 - smoothstep(spread - 0.06, spread + 0.04, dl + 0.05 * b.r);
-    float here = max(cover, land);
-    float lw = uEspShape.w * (0.75 + 0.8 * (0.5 + b.g)) * cover;
-    float layer = (0.72 + 0.2 * (0.5 + m.g)) * mix(1.0, 0.82, clamp(depth / max(lw, 1e-3), 0.0, 1.0))
-      * (1.0 - smoothstep(lw - 0.012, lw + 0.03, depth + 0.015 * d.g))
-      * smoothstep(0.0, 0.3, cover);
-    // plumes: each reaches its own depth and thins on the way down
-    float front = uEspShape.z;
-    float reach = front * clamp(0.3 + 0.9 * (0.5 + f), 0.0, 1.15);
-    float along = clamp(depth / max(reach, 1e-3), 0.0, 1.0);
-    float tip = 1.0 - smoothstep(reach - 0.08, reach + 0.015, depth);
-    // heads billow out a little wider than the stems
-    float head = smoothstep(0.55, 0.95, along) * tip;
-    float plume = smoothstep(-0.12 - 0.22 * head, 0.3, f) * tip * mix(0.62, 0.26, along) * (0.82 + 0.36 * (0.5 + d.b)) * sqrt(here);
-    // a faint caramel haze where the plumes have passed
-    float haze = 0.14 * (1.0 - smoothstep(0.0, front + 0.05, depth)) * (0.6 + 0.4 * (0.5 + b.b)) * here;
-    float c = max(layer, plume + haze);
-    // after the pour the plumes soften into a gradient
-    float grad = 0.55 * (1.0 - smoothstep(0.0, front + 0.1, depth)) + 0.1 * f;
-    c = mix(c, max(layer, grad), uEsp.w * 0.55);
+    // a slow warp: the veils fold and lean
+    vec4 w0 = noise4(q * vec3(2.0, 0.8, 2.0) + vec3(0.13, sink * 1.2, 0.71));
+    vec3 w = q + w0.xyz * vec3(0.08, 0.04, 0.08);
+    // veils: broad soft sheets, stretched downward; feathers: thin ridges of a finer field
+    vec4 a = noise4(w * vec3(3.0, 0.9, 3.0) + vec3(0.37, sink * 1.8, 0.05));
+    vec4 b = noise4(w * vec3(7.0, 2.2, 7.0) + vec3(0.61, sink * 2.6, 0.27));
+    float veil = smoothstep(-0.35, 0.6, a.w);
+    float feather = pow(1.0 - min(abs(b.w) * 1.6, 1.0), 4.0);
+    // the band: from the surface down to an uneven, soft underside
+    float soft = 0.035 + 0.05 * uEsp.w;
+    float under = uEspShape.w * (1.0 + 0.3 * a.x);
+    float band = 1.0 - smoothstep(under - soft, under + soft, depth);
+    // below it the clouds sink as far as they have reached, longer where a veil is strong, thinning out
+    float reach = max(uEspShape.z - under, 0.02);
+    float drop = max(depth - under, 0.0) / reach;
+    float curtain = veil * (1.0 - smoothstep(0.15, 1.0, drop / (0.35 + 0.65 * veil)));
+    float wisps = feather * (1.0 - smoothstep(0.0, 1.0, drop / (0.45 + 0.55 * veil)));
+    float clouds = clamp(0.5 * curtain + 0.32 * wisps, 0.0, 1.0) * smoothstep(under - 2.0 * soft, under, depth + 0.02);
+    // where it lands, while it pours: a denser plume
+    float land = exp(-length(p.xz - uEspShape.xy) / (0.035 + 0.22 * max(depth, 0.0)))
+      * (1.0 - smoothstep(0.0, uEspShape.z, depth)) * 0.55 * (1.0 - uEsp.w);
+    float c = 1.0 - (1.0 - band) * (1.0 - clouds) * (1.0 - land);
+    // after the pour the veils soften into a gradient under the band (the product photo's layers)
+    float grad = 1.0 - smoothstep(under - 0.03, under + 0.2, depth);
+    c = mix(c, max(band, 0.85 * grad + 0.25 * curtain * (1.0 - grad)), uEsp.w * 0.65);
     return clamp(c, 0.0, 1.0) * uEsp.x * step(-0.012, depth);
   }
 
-  // a short march into the drink: milk scatters (opaque within ~2 cm), espresso absorbs (blue most: amber);
-  // irr is the light at the surface
-  const vec3 ESP_A = vec3(140.0, 240.0, 420.0);
-  const float MILK_S = 140.0;
-  const float ESP_S = 7.0;
-  const vec3 ESP_ALB = vec3(0.78, 0.52, 0.3);
-  const float MARCH_DEPTH = 0.07;
-  vec3 drinkMarch(vec3 p0, vec3 d, vec3 irr) {
-    float dt = MARCH_DEPTH / float(DRINK_STEPS);
-    vec3 T = vec3(1.0);
-    vec3 col = vec3(0.0);
-    float c = 0.0;
-    for (int i = 0; i < DRINK_STEPS; i++) {
-      vec3 p = p0 + d * (dt * (float(i) + 0.5));
-      c = espresso(p);
-      float sigS = MILK_S * (1.0 - c) + ESP_S * c;
-      vec3 sigT = vec3(sigS) + ESP_A * c;
-      vec3 alb = (MILK_S * (1.0 - c) * MILK_ALBEDO + ESP_S * c * ESP_ALB) / max(sigS, 1e-3);
-      vec3 li = irr * exp(-ESP_A * c * 0.01);
-      col += T * (1.0 - exp(-sigT * dt)) * (sigS / sigT) * alb * li;
-      T *= exp(-sigT * dt);
-      // milk is dense (~1/4 left per step): after a few steps nothing deeper shows
-      if (max(T.r, max(T.g, T.b)) < 0.008) break;
-    }
-    return col + T * mix(MILK_ALBEDO, ESP_ALB * 0.04, c) * irr;
+  // the colour at concentration c: milk → pale caramel → caramel → the deeper brown at the top
+  // (linear albedo, sampled from the iced spanish latte's photo)
+  vec3 espRamp(float c) {
+    vec3 col = mix(MILK_ALBEDO, vec3(0.6, 0.43, 0.26), smoothstep(0.0, 0.35, c));
+    col = mix(col, vec3(0.38, 0.23, 0.115), smoothstep(0.3, 0.7, c));
+    // (the deepest brown kept a little grey: saturated, the tone map pushed it toward red at the edges)
+    return mix(col, vec3(0.2, 0.115, 0.062), smoothstep(0.7, 1.0, c));
   }
 
-  vec3 toLocal(vec3 v) {
-    return vec3(dot(v, vAxisX), v.y, dot(v, vAxisZ));
+  // what the eye sees looking into the drink at p0 along d: the clouds near the wall, and fainter the
+  // ones behind them (milk hides what is deeper than a few cm), averaged — translucent overlaps
+  float espAlong(vec3 p0, vec3 d) {
+    float acc = 0.0;
+    float wsum = 0.0;
+    float w = 1.0;
+    for (int i = 0; i < uSteps; i++) {
+      float fi = float(i);
+      acc += w * espresso(p0 + d * (0.004 + 0.016 * fi * fi));
+      wsum += w;
+      w *= 0.6;
+    }
+    return acc / max(wsum, 1e-3);
   }
 
   // tiny foam bubbles: bright rims, darker centres
   float bubbles(vec2 xz) {
-    float a = gnoise(vec3(xz * 420.0, 1.7));
-    float b = gnoise(vec3(xz * 190.0, 4.2));
-    return smoothstep(0.1, 0.45, a) * 0.6 + smoothstep(0.2, 0.5, b) * 0.5;
+    vec4 n = noise4(vec3(xz * 200.0, 1.7));
+    return smoothstep(0.1, 0.45, n.x) * 0.6 + smoothstep(0.2, 0.5, n.y) * 0.5;
   }
 
   void main() {
     vec3 V = normalize(cameraPosition - vPos);
+    vec3 Vl = toLocal(V);
+    bool side = vPart < 0.5;
+    bool surface = !side && vPart < 1.5;
+    vec2 xz = vLocal.xz;
+    vec2 out2 = side ? normalize(xz) : vec2(0.0, 1.0);
+
+    // the surface's normal (local): the meniscus, the rings, the swell
+    vec3 nL = vec3(0.0, 1.0, 0.0);
+    if (surface) {
+      float e = 0.0012;
+      float h0 = surfH(xz);
+      nL = normalize(vec3(-(surfH(xz + vec2(e, 0.0)) - h0) / e, 1.0, -(surfH(xz + vec2(0.0, e)) - h0) / e));
+    }
+    // once per pixel, for the side and the surface alike (fxc inlines every call: one copy each):
+    // how close the ice is, and what the eye sees of the espresso looking into the drink
+    vec3 nIn = side ? normalize(vec3(out2.x, -SLOPE_S, out2.y)) : nL;
+    vec3 q = side ? vLocal - vec3(out2.x, 0.0, out2.y) * 0.002 : vec3(xz.x, uDrink.x + 0.001, xz.y);
+    float dIce = vPart < 1.5 ? iceSdf(q) : 1.0;
+    float cEsp = 0.0;
+    if (uEsp.x > 0.0 && vPart < 1.5) cEsp = espAlong(vLocal, refract(-Vl, nIn, 0.75));
     vec3 col;
 
-    if (vPart < 0.5) {
+    if (side) {
       // the side: milk against the glass; a cube pressed to the glass shows through the thin film
       vec3 N = normalize(vNrm);
-      vec2 out2 = normalize(vLocal.xz);
-      float d = iceSdf(vLocal - vec3(out2.x, 0.0, out2.y) * 0.002);
       // (exaggerated: real milk hides ice a few mm in; here cubes within ~3 cm still read, softly)
-      float film = 1.0 - exp(-max(d, 0.0) * 40.0);
+      float film = 1.0 - exp(-max(dIce, 0.0) * 40.0);
       vec3 irr = milkIrradiance(N, V, 0.0);
       // just under the surface the wall catches the light that enters from above; low down the
       // glass's thick base and the floor's shadow take a little; seen edge-on through the glass it greys
       float lip = smoothstep(uDrink.x - 0.05, uDrink.x + uDrink.z, vLocal.y);
       irr *= (1.0 + 0.12 * lip) * (0.84 + 0.16 * smoothstep(BASE_Y, BASE_Y + 0.35, vLocal.y));
       irr *= mix(0.62, 1.0, sqrt(clamp(dot(N, V), 0.0, 1.0)));
-      vec3 milk = MILK_ALBEDO * irr;
-      if (uEsp.x > 0.0) {
-        // look into the drink through the wall: the espresso's clouds and veins
-        vec3 nOut = normalize(vec3(out2.x, -SLOPE_S, out2.y));
-        milk = drinkMarch(vLocal, refract(-toLocal(V), nOut, 0.75), irr);
-      }
+      // looking into the drink through the wall: the espresso's veils and wisps
+      vec3 albedo = uEsp.x > 0.0 ? espRamp(cEsp) : MILK_ALBEDO;
+      vec3 milk = albedo * irr;
       // the cube, seen through the glass: cooler, clearer, its rounded edges a soft bright line
-      float edgeLine = exp(-pow((d - 0.006) / 0.004, 2.0));
+      float edgeLine = exp(-pow((dIce - 0.006) / 0.004, 2.0));
       vec3 ice = milk * vec3(0.5, 0.56, 0.62) + MILK_ALBEDO * KEY_COLOR * 0.1 * edgeLine * uLights.x;
       col = mix(ice, milk, film);
-    } else if (vPart < 1.5) {
-      // the surface: satin body, a wet mirror on top, foam at the wall, a waterline around the ice
-      vec2 xz = vLocal.xz;
+    } else if (surface) {
+      // the surface: a wet mirror over the body, a bright meniscus at the wall, foam, a waterline
       float r = length(xz);
-      float e = 0.0012;
-      float h0 = surfH(xz);
-      vec3 nL = normalize(vec3(-(surfH(xz + vec2(e, 0.0)) - h0) / e, 1.0, -(surfH(xz + vec2(0.0, e)) - h0) / e));
       vec3 N = toWorld(nL);
       float NdV = clamp(dot(N, V), 0.0, 1.0);
-      float F = fresnelSchlick(NdV, 0.02);
+      // (once the espresso is in, the top is a fine caramel foam: less of a mirror than the milk was —
+      // at the camera's grazing angle the cool back card otherwise turned the coffee's top grey)
+      float F = fresnelSchlick(NdV, 0.025) * (1.0 - 0.45 * uEsp.x);
       vec3 R = reflect(-V, N);
       vec3 irrS = milkIrradiance(N, V, 0.0);
-      // the milk's top a shade cooler and darker than its lit side (the studio's dark ceiling in it):
-      // the edge between them is what reads as a liquid's volume, not a white cylinder
-      vec3 body = MILK_ALBEDO * irrS * mix(vec3(1.0), vec3(0.86, 0.9, 0.96), 1.0 - uEsp.x);
-      vec3 spec = studioEnv(R, 0.025);
-      // light linking, as in a product shoot: two tall strip softboxes behind the glass light only the
-      // drink's top — two defined bars in the wet surface that the ripples bend
-      spec += vec3(1.0, 0.98, 0.95) * (2.4 * uLights.z) * (
-        softRect(R, normalize(vec3(-0.3, 0.42, -0.86)), vec2(0.045, 0.3), 0.025) +
-        softRect(R, normalize(vec3(0.26, 0.42, -0.87)), vec2(0.035, 0.3), 0.025));
-      float crema = 0.0;
-      if (uEsp.x > 0.0) {
-        body = drinkMarch(vec3(xz.x, vLocal.y, xz.y), refract(-toLocal(V), nL, 0.75), irrS);
-        // crema: a tan foam where the espresso stands at the surface, broken into fine tiger stripes
-        float cs = espresso(vec3(xz.x, uDrink.x - 0.006, xz.y));
-        // a golden foam where it lands, breaking into patches as it spreads; the rest is dark and glossy
-        float tiger = 0.5 + nz(vec3(xz * 2.6, 0.4) + vec3(0.0, 0.0, uEsp.y * 0.004)).a;
-        float near = exp(-length(xz - uEspShape.xy) / 0.05);
-        crema = smoothstep(0.35, 0.85, cs) * mix(0.75 * smoothstep(0.3, 0.8, tiger), 1.0, near) * (1.0 - 0.6 * uEsp.w);
-      }
+      // the top a shade cooler and darker than its lit side (the studio's dark ceiling in it): the edge
+      // between them reads as a liquid's volume; darker still so the wet reflections stand out
+      vec3 albedo = uEsp.x > 0.0 ? espRamp(cEsp) : MILK_ALBEDO * vec3(0.84, 0.88, 0.95);
+      vec3 body = albedo * irrS * 0.94;
+      // a crisp mirror: the cards, and (light linking, as in a product shoot) two tall strip softboxes
+      // behind the glass that light only the drink's top — two defined bars the ripples bend
+      vec3 spec = studioEnv(R, 0.01);
+      spec += vec3(1.0, 0.98, 0.95) * (3.0 * uLights.z) * (
+        softRect(R, normalize(vec3(-0.3, 0.42, -0.86)), normalize(vec3(-0.86, 0.0, 0.3)), vec3(0.0, 1.0, 0.0), vec2(0.04, 0.3), 0.012) +
+        softRect(R, normalize(vec3(0.26, 0.42, -0.87)), normalize(vec3(-0.87, 0.0, -0.26)), vec3(0.0, 1.0, 0.0), vec2(0.03, 0.3), 0.012));
+      // the meniscus: the liquid climbs the wall in a thin bright line all round
+      float men = exp(-pow((uDrink.y - r - 0.0035) / 0.0028, 2.0));
+      vec3 menCol = (KEY_COLOR * 0.9 * uLights.x + vec3(1.0, 0.98, 0.95) * 0.8 * uLights.z + RIM_COLOR * 0.5 * uLights.y) * men;
+      // a golden foam where the espresso lands while it pours
+      float crema = uEsp.x * exp(-length(xz - uEspShape.xy) / 0.06) * (1.0 - uEsp.w) * 0.8;
 
-      float wobble = 0.5 + 0.5 * gnoise(vec3(xz * 26.0, 0.7));
-      float foamW = 0.005 + 0.011 * wobble;
+      float wobble = 0.5 + 0.5 * noise4(vec3(xz * 26.0, 0.7)).z;
+      float foamW = 0.004 + 0.009 * wobble;
       float foam = smoothstep(uDrink.y - foamW, uDrink.y - 0.002, r);
-      float di = iceSdf(vec3(xz.x, uDrink.x + 0.001, xz.y));
-      float waterline = exp(-max(di, 0.0) / 0.0032) * step(-0.004, di);
+      float waterline = exp(-max(dIce, 0.0) / 0.0032) * step(-0.004, dIce);
       foam = max(foam, waterline * 0.7);
       // a few bubbles where the stream plunges
       float plunge = exp(-length(xz - uRipple.xy) / 0.025) * uRipple.z;
       foam = max(foam, plunge * 0.8);
       foam *= 0.55 + 0.45 * bubbles(xz);
-      vec3 foamCol = milkLight(vec3(nL.x, 1.0, nL.z), V, 0.0) * 1.12;
+      vec3 foamCol = milkLight(vec3(nL.x, 1.0, nL.z), V, 0.0) * 1.08;
 
-      // (smooth: a fine speckle here read as sand)
       vec3 cremaCol = vec3(0.54, 0.34, 0.16) * irrS;
-      body = mix(body, cremaCol, crema * 0.9);
-      col = body * (1.0 - F) + spec * F * (1.0 - 0.5 * crema);
-      foamCol = mix(foamCol, cremaCol * 1.1, crema);
-      col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.85);
+      body = mix(body, cremaCol, crema);
+      col = body * (1.0 - F) + spec * F + menCol * (0.35 + 0.65 * F);
+      foamCol = mix(foamCol, cremaCol * 1.1, max(crema, smoothstep(0.4, 1.0, cEsp) * 0.6));
+      col = mix(col, foamCol, clamp(foam, 0.0, 1.0) * 0.8);
     } else {
       // the floor (seen only through the glass's thick base)
       col = milkLight(normalize(vNrm), V, 0.0) * 0.55;
     }
 
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    gl_FragColor = pourOut(col, 1.0);
   }
 `;
 
-/** raymarch steps into the drink: low (0–1) 3, mid (2) 5, high (3) 7 */
-const STEPS = [3, 5, 7];
-
-export function Liquid({ level }: { level: number }) {
+export function Liquid() {
   const meshRef = useRef<THREE.Mesh>(null);
-  const steps = STEPS[Math.min(2, Math.max(0, level - 1))];
   const liquid = useMemo(() => {
     const geometry = bodyGeometry();
-    const noise = createNoiseVolume();
-    const material = new THREE.ShaderMaterial({
+    const material = rawMaterial({
       vertexShader,
       fragmentShader,
-      defines: { DRINK_STEPS: steps },
       uniforms: sharedUniforms({
-        uNoise: { value: noise },
+        uSteps: tier.uSteps,
         uEsp: drive.uEsp,
         uEspShape: drive.uEspShape,
         uDrink: drive.uDrink,
@@ -376,13 +360,13 @@ export function Liquid({ level }: { level: number }) {
         uS: drive.uS,
       }),
     });
-    return { geometry, material, noise };
-  }, [steps]);
+    material.name = "pour-liquid";
+    return { geometry, material };
+  }, []);
   useEffect(
     () => () => {
       liquid.geometry.dispose();
       liquid.material.dispose();
-      liquid.noise.dispose();
     },
     [liquid],
   );

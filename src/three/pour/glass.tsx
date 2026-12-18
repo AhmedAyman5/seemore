@@ -4,8 +4,8 @@ import * as THREE from "three";
 import { WORDMARK_LETTERS, WORDMARK_VIEWBOX } from "@/components/brand/brand-paths";
 
 import { GLASS, glassProfile, latheGeometry, outerRadius } from "./glass-shape";
-import { DITHER, NOISE, SHARED_PARS, STUDIO } from "./glsl";
-import { drive, sharedUniforms } from "./shared";
+import { NOISE, OUTPUT, rawMaterial, SHARED_PARS, STUDIO } from "./glsl";
+import { drive, sharedUniforms, tier } from "./shared";
 
 // The glass: a lathe with real wall thickness, a thick base and a rolled rim
 // (glass-shape.ts), drawn after everything inside it. Transparent and
@@ -22,6 +22,8 @@ import { drive, sharedUniforms } from "./shared";
 const PRINT = { length: 0.5, y0: 0.44 };
 
 const vertexShader = /* glsl */ `
+  in vec3 position;
+  in vec3 normal;
   attribute float aSurf;
   attribute float aAngle;
   varying vec3 vPos;
@@ -58,21 +60,20 @@ const fragmentShader = /* glsl */ `
 
   ${NOISE}
   ${STUDIO}
-  ${DITHER}
+  ${OUTPUT}
 
   const float BASE_Y = ${GLASS.base.toFixed(4)};
   const vec3 INK = vec3(0.0040, 0.0742, 0.2159);
 
-  // what is behind, bent by off; with a touch of chromatic aberration on high (uCA > 0)
+  // what is behind, bent by off; with a touch of chromatic aberration on high (uCA > 0, a uniform: the
+  // tiers share one program). (Explicit LOD: the buffer has no mips, and this runs in loops.)
   vec3 sampleBehind(vec2 uv, vec2 off) {
-    vec3 c = texture2D(uRefraction, uv + off).rgb;
-    #ifdef POUR_CA
-      // (the far wall, seen through the near one, gets one tap: its fringe would not show)
-      if (gl_FrontFacing) {
-        c.r = texture2D(uRefraction, uv + off * (1.0 + uCA)).r;
-        c.b = texture2D(uRefraction, uv + off * (1.0 - uCA)).b;
-      }
-    #endif
+    vec3 c = textureLod(uRefraction, uv + off, 0.0).rgb;
+    // (the far wall, seen through the near one, gets one tap: its fringe would not show)
+    if (uCA > 0.0 && gl_FrontFacing) {
+      c.r = textureLod(uRefraction, uv + off * (1.0 + uCA), 0.0).r;
+      c.b = textureLod(uRefraction, uv + off * (1.0 - uCA), 0.0).b;
+    }
     return c;
   }
 
@@ -130,32 +131,36 @@ const fragmentShader = /* glsl */ `
     float NdV = clamp(dot(N, V), 0.0, 1.0);
     float F = fresnelSchlick(NdV, 0.045);
     vec3 R = reflect(-V, N);
+    // the back wall (seen through the glass) mirrors the key and the low card as a tall bright band in
+    // the middle of the glass: there only the side strips (clean edge lines) and a faint key
+    bool backWall = (vSurf > 2.5 && vSurf < 3.5) == gl_FrontFacing;
+    // the cards as the glass sees them: the key softened, the side strips a little stronger (the edges)
+    vec3 cards = backWall ? vec3(0.12, 0.8, 0.5) : vec3(0.55, 1.3, 1.0);
     // the solid base's top (the inner floor) is seen at a grazing angle: keep its mirror softer
-    vec3 refl = studioEnv(R, vSurf > 3.5 ? 0.25 : 0.02) * (vSurf > 3.5 ? 0.5 : 1.0);
+    // specular antialiasing: where the normal turns faster than a pixel (the rolled rim from afar) the
+    // mirror blurs to match, so its highlight stays a line instead of breaking into dots
+    float aa = clamp(length(fwidth(N)) * 1.3, 0.0, 0.35);
+    vec3 refl = studioEnvW(R, (vSurf > 3.5 ? 0.25 : 0.02) + aa, cards) * (vSurf > 3.5 ? 0.5 : 1.0);
 
     // where the glass is thick to the eye: the silhouette band and the solid base
     float edge = 1.0 - smoothstep(0.06, 0.42, NdV);
     float solid = baseSurf ? 1.0 : (outerSurf ? 1.0 - smoothstep(BASE_Y - 0.012, BASE_Y + 0.008, vY) : 0.0);
     float w = clamp(max(edge * 0.9, solid * 0.82), 0.0, 1.0);
     // low tier (no buffer): the drink must still show through the thick edges, only tinted
-    if (uHasRefraction < 0.5 && vY < uFill + 0.01) w *= 0.35;
+    if (vY < uFill + 0.01) w *= mix(0.35, 1.0, uHasRefraction);
 
     // what is behind, bent
     vec3 Nv = normalize((viewMatrix * vec4(N, 0.0)).xyz);
     vec2 off = -Nv.xy * (0.012 + 0.05 * edge + 0.07 * solid) * vec2(uViewport.w / uViewport.z, 1.0);
-    vec3 behind;
-    if (uHasRefraction > 0.5) {
-      behind = sampleBehind(viewUv(), off);
-    } else {
-      // low tier: the studio itself, seen through a lens
-      behind = studioEnv(refract(-V, N, 0.67), 0.35) * 0.45;
-    }
+    // (uHasRefraction eases between 0 and 1 when the tier changes on screen: the two looks blend)
+    vec3 behind = vec3(0.0);
+    if (uHasRefraction > 0.0) behind = sampleBehind(viewUv(), off);
+    // low tier: the studio itself, seen through a lens
+    if (uHasRefraction < 1.0) behind = mix(studioEnv(refract(-V, N, 0.67), 0.35) * 0.45, behind, uHasRefraction);
     // thick glass is faintly sea-green
     behind *= mix(vec3(1.0), vec3(0.9, 0.97, 0.95), w);
 
-    // the back wall (seen through the glass): its mirror images of the cards are fainter
-    bool backWall = (vSurf > 2.5 && vSurf < 3.5) == gl_FrontFacing;
-    if (backWall) refl *= 0.45;
+    if (backWall) refl *= 0.6;
     vec3 col = behind * w * (1.0 - F) + refl * F;
     float transmit = (1.0 - w) * (1.0 - F) * 0.965;
 
@@ -165,7 +170,7 @@ const fragmentShader = /* glsl */ `
       float v = a / uPrintBox.x + 0.5;
       float u = (uPrintBox.y - vY) / uPrintBox.z;
       if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0) {
-        float ink = texture2D(uPrint, vec2(u, v)).a;
+        float ink = texture(uPrint, vec2(u, v)).a;
         // matte ink under the glass's own gloss; seen through the glass it is a shade darker
         float lit = 0.35 + 0.75 * max(dot(N, KEY_DIR), 0.0) * uLights.x + 0.15 * uLights.w;
         vec3 inkCol = INK * lit * (gl_FrontFacing ? 1.0 : 0.6);
@@ -201,11 +206,15 @@ const fragmentShader = /* glsl */ `
       float dry = 1.0 - track;
       // the mist: beads too small to see, a slight frost
       float mist = wet * dry * (0.35 + 0.65 * smoothstep(0.0, 0.3, uCondense));
-      col += studioEnv(N, 0.6) * 0.05 * mist;
+      col += studioDiffuse(N) * 0.05 * mist;
       transmit *= 1.0 - 0.1 * mist;
       // beads: two layers of different sizes; skipped where they would be under ~1.5 px
       float amount = clamp((uCondense - 0.2) / 0.8, 0.0, 1.0) * wet / max(uCondense, 1e-3) * dry;
       // (none before uCondense passes 0.2: a uniform bound, so the whole draw skips them alike)
+      // (one bead is shaded per pixel, the strongest: fxc inlines each call, and a second copy of the
+      // bead's optics cost a quarter of the glass's compile)
+      vec2 beadD = vec2(0.0);
+      float beadA = 0.0;
       for (int j = 0; j < (uCondense > 0.2 ? 2 : 0); j++) {
         float cell = j == 0 ? 0.016 : 0.0075;
         vec4 b = beadAt(sp + float(j) * vec2(0.0037, 0.0051), cell, 1.0 + 9.0 * float(j), amount);
@@ -213,21 +222,25 @@ const fragmentShader = /* glsl */ `
         if (b.w > 0.5 && rpx > 0.6) {
           float l = length(b.xy);
           float alpha = (1.0 - smoothstep(1.0 - 1.2 / rpx, 1.0, l)) * smoothstep(0.6, 1.6, rpx);
-          if (alpha > 0.0) shadeBead(b.xy, alpha, N, V, off, col, transmit);
+          if (alpha > beadA) {
+            beadA = alpha;
+            beadD = b.xy;
+          }
         }
       }
       if (dropHit.z > 0.0) {
         float l = length(dropHit.xy);
         float rpx = 0.0065 / max(px, 1e-6);
         float alpha = (1.0 - smoothstep(1.0 - 1.2 / rpx, 1.0, l)) * dropHit.z;
-        shadeBead(dropHit.xy, alpha, N, V, off, col, transmit);
+        if (alpha > beadA) {
+          beadA = alpha;
+          beadD = dropHit.xy;
+        }
       }
+      if (beadA > 0.0) shadeBead(beadD, beadA, N, V, off, col, transmit);
     }
 
-    gl_FragColor = vec4(col, 1.0 - transmit);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    gl_FragColor = pourOut(col, 1.0 - transmit);
   }
 `;
 
@@ -255,7 +268,8 @@ function printTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-export function Glass({ refraction, ca }: { refraction: boolean; ca: number }) {
+export function Glass() {
+  // (the tier's switches are shared uniforms, `tier`: stepping down never builds a new program)
   const glass = useMemo(() => {
     const geometry = latheGeometry(glassProfile(), 96);
     const print = printTexture();
@@ -264,8 +278,8 @@ export function Glass({ refraction, ca }: { refraction: boolean; ca: number }) {
     const midY = PRINT.y0 + PRINT.length / 2;
     const letterHeight = PRINT.length / aspect;
     const uniforms = sharedUniforms({
-      uHasRefraction: { value: refraction ? 1 : 0 },
-      uCA: { value: ca },
+      uHasRefraction: tier.uHasRefraction,
+      uCA: tier.uCA,
       uPrint: { value: print },
       uPrintBox: {
         value: new THREE.Vector4(letterHeight / outerRadius(midY), PRINT.y0 + PRINT.length, PRINT.length, outerRadius(midY)),
@@ -274,18 +288,19 @@ export function Glass({ refraction, ca }: { refraction: boolean; ca: number }) {
       uFill: drive.uFill,
       uS: drive.uS,
     });
-    const material = new THREE.ShaderMaterial({
+    const material = rawMaterial({
       vertexShader,
       fragmentShader,
       uniforms,
-      defines: ca > 0 ? { POUR_CA: 1 } : {},
       transparent: true,
       premultipliedAlpha: true,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
+    material.name = "pour-glass";
     return { geometry, material, print };
-  }, [refraction, ca]);
+  }, []);
+
   useEffect(
     () => () => {
       glass.geometry.dispose();

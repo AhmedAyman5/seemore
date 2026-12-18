@@ -5,8 +5,8 @@ import * as THREE from "three";
 import { constrainLook, minPitchAt } from "../hero/look-limits";
 import { ModelLoader } from "../model-loader";
 import { CAMEO, cameoAt } from "./choreo";
-import { DITHER, SHARED_PARS, STUDIO, WORLD_VERTEX } from "./glsl";
-import { drive, sharedUniforms } from "./shared";
+import { OUTPUT, rawMaterial, SHARED_PARS, STUDIO, WORLD_VERTEX } from "./glsl";
+import { drive, sharedUniforms, tier } from "./shared";
 
 // The GOAT's cameo beside the finished glass (CLAUDE.md §6, cafe-motion §8):
 // the same model the hero loaded (the loader's cache: no second download),
@@ -37,7 +37,7 @@ const fragmentShader = /* glsl */ `
   varying vec3 vNrm;
 
   ${STUDIO}
-  ${DITHER}
+  ${OUTPUT}
 
   void main() {
     vec3 N = normalize(vNrm) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -51,7 +51,7 @@ const fragmentShader = /* glsl */ `
     vec3 irr = KEY_COLOR * (1.05 * key * uLights.x)
       + vec3(1.0, 0.98, 0.95) * (0.3 * top * uLights.z)
       + vec3(1.0, 0.9, 0.78) * (0.16 * low * uLights.x)
-      + studioEnv(N, 0.9) * 0.16
+      + studioDiffuse(N) * 0.2
       + NAVY_LIN * 0.55 * uLights.w;
     // near the floor the sweep's dark and the contact shadow close in
     irr *= 0.55 + 0.45 * smoothstep(0.0, 0.16, vPos.y);
@@ -65,23 +65,23 @@ const fragmentShader = /* glsl */ `
     col += RIM_COLOR * rim * 0.4 * uLights.y;
     // out of the dark: on mid/high he dissolves into the studio behind him (the refraction buffer
     // holds it without him); on low he fades (alpha)
+    // (uHasRefraction eases between the two when the tier changes on screen)
     float lit = uLit;
-    float alpha = 1.0;
-    if (uHasRefraction > 0.5) col = mix(texture2D(uRefraction, viewUv()).rgb, col, lit);
-    else alpha = lit;
-    gl_FragColor = vec4(col * alpha, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    gl_FragColor.rgb = pourDither(gl_FragColor.rgb);
+    if (uHasRefraction > 0.0) col = mix(col, mix(textureLod(uRefraction, viewUv(), 0.0).rgb, col, lit), uHasRefraction);
+    float alpha = mix(lit, 1.0, uHasRefraction);
+    vec4 o = pourOut(col, alpha);
+    gl_FragColor = vec4(o.rgb * alpha, alpha);
   }
 `;
 
 // the soft contact shadow under his base (an ellipse; no shadow map)
 const shadowVertex = /* glsl */ `
+  in vec3 position;
+  in vec2 uv;
   varying vec2 vUv;
   void main() {
     vUv = uv * 2.0 - 1.0;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
   }
 `;
 const shadowFragment = /* glsl */ `
@@ -103,11 +103,9 @@ const lit = { value: 0 };
 
 export function GoatCameo({
   url,
-  refraction,
   onRoot,
 }: {
   url: string;
-  refraction: boolean;
   onRoot?: (root: THREE.Object3D | null) => void;
 }) {
   const gltf = useLoader(ModelLoader, url);
@@ -115,7 +113,8 @@ export function GoatCameo({
 
   const cameo = useMemo(() => {
     const root = gltf.scene.clone(true);
-    const materials = new Map<string, THREE.ShaderMaterial>();
+    // one program for every paint (a RawShaderMaterial is keyed by its source): only the uniforms differ
+    const materials = new Map<string, THREE.RawShaderMaterial>();
     root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -123,7 +122,7 @@ export function GoatCameo({
       let material = materials.get(source.uuid);
       if (!material) {
         const rough = source.roughness ?? 0.4;
-        material = new THREE.ShaderMaterial({
+        material = rawMaterial({
           vertexShader,
           fragmentShader,
           uniforms: sharedUniforms({
@@ -132,12 +131,14 @@ export function GoatCameo({
             uRough: { value: 0.03 + rough * 0.75 },
             uSpec: { value: 1.25 - rough },
             uLit: lit,
-            uHasRefraction: { value: refraction ? 1 : 0 },
+            uHasRefraction: tier.uHasRefraction,
           }),
-          // low tier fades with alpha (premultiplied); mid/high stay opaque
-          transparent: !refraction,
+          // always blended (premultiplied): on low he fades with alpha; on mid/high alpha stays 1 and he
+          // dissolves from the refraction buffer — the same material either way, no rebuild on a tier change
+          transparent: true,
           premultipliedAlpha: true,
         });
+        material.name = "pour-goat";
         materials.set(source.uuid, material);
       }
       mesh.material = material;
@@ -153,16 +154,17 @@ export function GoatCameo({
     const head = parts.head;
     const restYaw = (head.userData.rest_face_yaw_deg as number | undefined) ?? -26;
     const lateral = new THREE.Vector3(Math.cos(restYaw * DEG), 0, -Math.sin(restYaw * DEG));
-    const shadowMaterial = new THREE.ShaderMaterial({
+    const shadowMaterial = rawMaterial({
       vertexShader: shadowVertex,
       fragmentShader: shadowFragment,
       uniforms: sharedUniforms({ uOpacity: { value: 1 }, uLit: lit }),
       transparent: true,
       depthWrite: false,
     });
+    shadowMaterial.name = "pour-goat-shadow";
     const shadowGeometry = new THREE.PlaneGeometry(1, 1);
     return { root, materials: [...materials.values()], parts, lateral, shadowMaterial, shadowGeometry };
-  }, [gltf.scene, refraction]);
+  }, [gltf.scene]);
 
   useEffect(() => {
     onRoot?.(groupRef.current);

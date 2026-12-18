@@ -53,7 +53,7 @@ export function RefractionPass({ enabled, scale, active }: { enabled: boolean; s
     const autoClear = gl.autoClear;
     const mask = camera.layers.mask;
     camera.layers.set(REFRACT_LAYER);
-    shared.uDither.value = 0;
+    shared.uScreen.value = 0;
     gl.setRenderTarget(target);
     gl.setScissorTest(false);
     gl.autoClear = false;
@@ -63,7 +63,7 @@ export function RefractionPass({ enabled, scale, active }: { enabled: boolean; s
     gl.setRenderTarget(previous);
     gl.autoClear = autoClear;
     camera.layers.mask = mask;
-    shared.uDither.value = 1;
+    shared.uScreen.value = 1;
   }, 1.5);
   return null;
 }

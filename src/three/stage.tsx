@@ -175,8 +175,8 @@ function StageCanvas({ quality }: { quality: Quality }) {
   // steady 60 fps at the top level would trip it — so reversals are counted
   // here: after two, the level stops climbing back and stays where it is.)
   const reversals = useRef({ last: 0 as -1 | 0 | 1, count: 0, at: 0 });
-  // a level change rebuilds a few shaders (the pour's variants): that stall must not read as the
-  // next slow sample, so after a change the monitor's verdicts wait a few seconds
+  // a level change re-sizes the canvas (DPR) and, in the pour, blends the glass's look for ~0.6 s
+  // (nothing compiles: the pour's tiers are uniforms): the monitor's verdicts wait a few seconds
   const settling = () => performance.now() - reversals.current.at < 3000;
   const decline = () => {
     if (level === 0 || settling()) return;
@@ -193,6 +193,11 @@ function StageCanvas({ quality }: { quality: Quality }) {
     setLevel((level + 1) as QualityLevel);
   };
   const monitoring = useWarmedUp(active && !calm && !NO_MONITOR, 2000);
+  // dev only: force a level from the console or Playwright (QA: a step-down mid-pour)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as unknown as { __stageLevel?: (l: QualityLevel) => void }).__stageLevel = setLevel;
+  }, []);
 
   const onModelProgress = useCallback((fraction: number) => task.report(0.5 + 0.4 * fraction), []);
   const onFirstFrame = useCallback(() => {
