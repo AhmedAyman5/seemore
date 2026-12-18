@@ -1,6 +1,16 @@
 import { PerformanceMonitor, View } from "@react-three/drei";
 import { addAfterEffect, extend, useThree } from "@react-three/fiber";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import * as THREE from "three";
 
@@ -22,8 +32,11 @@ import { StageRoot } from "./stage-root";
 //
 // - Quality: detect-gpu picks the starting level and the model; drei's
 //   PerformanceMonitor steps it down (DPR, finish) if frames drop.
-// - It draws only while the hero is revealed, on screen, not covered by the
-//   pour's footage and the tab is visible; otherwise the loop sleeps ("demand", nothing invalidates). Before
+// - The pour is a second <View> (index 2) over the pour's sticky stage, its
+//   own lazy chunk (./pour/pour-scene), mounted once the page asks for it
+//   (requestPour in src/lib/stage.ts) — after the intro and the goat.
+// - It draws only while the hero or the pour is revealed and on screen and
+//   the tab is visible; otherwise the loop sleeps ("demand", nothing invalidates). Before
 //   the reveal it draws exactly one frame under the intro, to compile shaders
 //   and upload the model, so the goat is alive the moment the iris opens.
 // - The canvas is transparent: the cream is the page's own, so the poster,
@@ -42,6 +55,12 @@ const DevPerf =
         return { default: m.Perf };
       })
     : null;
+
+/** dev only: `?monitor=off` keeps the level where it starts (QA: frame rates per tier) */
+const NO_MONITOR = import.meta.env.DEV && new URLSearchParams(window.location.search).get("monitor") === "off";
+
+/** the pour's 3D: its own chunk, fetched only when the page asks for it */
+const PourScene = lazy(() => import("./pour/pour-scene"));
 
 /** renderer options: NeutralToneMapping on both sides (Blender: "Khronos PBR Neutral") */
 const GL_PROPS = {
@@ -136,7 +155,7 @@ function useOnScreen(element: HTMLElement | null): boolean {
 function StageCanvas({ quality }: { quality: Quality }) {
   const [level, setLevel] = useState<QualityLevel>(quality.level);
   const settings = levelSettings(level, quality.phone);
-  const { revealed, covered } = useStage();
+  const { revealed, pour } = useStage();
   const calm = useMedia("(prefers-reduced-motion: reduce)");
   const split = useMedia(HERO_SPLIT_MEDIA);
   const pageVisible = usePageVisible();
@@ -145,29 +164,35 @@ function StageCanvas({ quality }: { quality: Quality }) {
     section: document.getElementById("hero"),
     view: document.getElementById("hero-view"),
     box: document.getElementById("hero-goat"),
+    pour: document.getElementById("pour-view"),
   }));
   const heroOnScreen = useOnScreen(hero.view);
-  // asleep while the pour's footage covers the whole screen (src/lib/pour-player.ts)
-  const active = revealed && heroOnScreen && pageVisible && !covered;
+  const pourOnScreen = useOnScreen(hero.pour);
+  const active = revealed && pageVisible && (heroOnScreen || pourOnScreen);
 
   // PerformanceMonitor samples real frame rates; we move one level at a time.
   // (Its own flipflops counter also counts inclines that change nothing — a
   // steady 60 fps at the top level would trip it — so reversals are counted
   // here: after two, the level stops climbing back and stays where it is.)
-  const reversals = useRef({ last: 0 as -1 | 0 | 1, count: 0 });
+  const reversals = useRef({ last: 0 as -1 | 0 | 1, count: 0, at: 0 });
+  // a level change rebuilds a few shaders (the pour's variants): that stall must not read as the
+  // next slow sample, so after a change the monitor's verdicts wait a few seconds
+  const settling = () => performance.now() - reversals.current.at < 3000;
   const decline = () => {
-    if (level === 0) return;
+    if (level === 0 || settling()) return;
+    reversals.current.at = performance.now();
     if (reversals.current.last === 1) reversals.current.count++;
     reversals.current.last = -1;
     setLevel((level - 1) as QualityLevel);
   };
   const incline = () => {
-    if (level >= quality.level || reversals.current.count >= 2) return;
+    if (level >= quality.level || reversals.current.count >= 2 || settling()) return;
+    reversals.current.at = performance.now();
     if (reversals.current.last === -1) reversals.current.count++;
     reversals.current.last = 1;
     setLevel((level + 1) as QualityLevel);
   };
-  const monitoring = useWarmedUp(active && !calm, 2000);
+  const monitoring = useWarmedUp(active && !calm && !NO_MONITOR, 2000);
 
   const onModelProgress = useCallback((fraction: number) => task.report(0.5 + 0.4 * fraction), []);
   const onFirstFrame = useCallback(() => {
@@ -187,7 +212,7 @@ function StageCanvas({ quality }: { quality: Quality }) {
         data-gpu-detection={quality.detection}
         data-quality={level}
         data-model={quality.model.endsWith("goat-mobile.glb") ? "mobile" : "desktop"}
-        // whether the loop is awake (false: off screen, hidden tab, or covered by the pour)
+        // whether the loop is awake (false: hero and pour off screen, or a hidden tab)
         data-active={active}
       >
         <StageRoot
@@ -229,8 +254,41 @@ function StageCanvas({ quality }: { quality: Quality }) {
         </View>,
         hero.view,
       )}
+      {hero.pour && pour !== "none" && pour !== "failed" && !calm
+        ? createPortal(
+            <View className="stage-view" index={2}>
+              <PourErrorGate>
+                <Suspense fallback={null}>
+                  <PourScene
+                    view={hero.pour}
+                    level={level}
+                    phone={quality.phone}
+                    finish={settings.finish}
+                    model={quality.model}
+                  />
+                </Suspense>
+              </PourErrorGate>
+            </View>,
+            hero.pour,
+          )
+        : null}
     </>
   );
+}
+
+/** the pour's chunk failing (network, a shader) leaves the hero alone: the pour falls back to its DOM words */
+class PourErrorGate extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.warn("[stage] the pour's 3D failed:", error);
+    stage.setPour("failed");
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /**

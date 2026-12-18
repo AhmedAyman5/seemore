@@ -1,64 +1,61 @@
 // The pour's choreography (scene 2), in one place for the DOM timeline
-// (src/components/sections/pour.tsx, GSAP) and the canvas painter
-// (src/lib/pour-player.ts). Every position is in svh of scroll since the
-// pour's stage started sticking; the GSAP timeline uses the same numbers as
-// its time, so the words and the footage can never drift apart.
+// (src/components/sections/pour.tsx, GSAP) and the 3D scene
+// (src/three/pour/, read every frame). Every position is in svh of scroll
+// since the pour's stage started sticking; the GSAP timeline uses the same
+// numbers as its time, so the DOM and the 3D can never drift apart.
 //
 //   0 ─ 45     the dive: while the hero's camera finishes its push-in on the
-//              cup, a liquid lens opens from the cup onto the ice
-//   24 ─ 150   ice drops into the glass (frames scrub)
-//   138 ─ 186  milk rises over the screen; the cut hides at its middle
-//   162 ─ 296  milk pours
-//   282 ─ 330  espresso pours down over the screen; the cut hides at its middle
-//   306 ─ 440  espresso swirls down through the milk
-//   440 ─ 458  the finished glass holds
-//   458 ─ 510  the page's own cream rises over the footage
-//   490 ─ 560  the payoff: the real iced spanish latte, name and price
-//   560 ─ 600  hold, then the stage lets go and the story scrolls in
+//              cup, an iris opens from the cup into the studio (dark at first)
+//   25 ─ 115   the studio lights up, a light sweeps the empty glass, short turntable
+//   110 ─ 205  ice: six cubes fall, strike the bottom and each other, settle
+//   205 ─ 320  milk: a stream from above, a crown on the ice, the level rises
+//   320 ─ 500  espresso: a thin amber stream, clouds and tendrils sinking (the money shot)
+//   500 ─ 590  the finish: last drip, condensation, the glass turns, light sweep
+//   555 ─ 625  the wide hero shot: the GOAT next to the finished glass
+//   610 ─ 660  the page's own cream rises over the studio
+//   640 ─ 700  the payoff: the real iced spanish latte, name and price
+//   700 ─ 720  hold, then the stage lets go and the story scrolls in
 
 export const POUR_OVERLAP = 45;
-export const POUR_RUN = 600;
+export const POUR_RUN = 720;
 
 export type PourBeatId = "ice" | "milk" | "espresso";
 
 export const pourPlan = {
   iris: { from: 0, to: 45 },
-  /** frames scrub across these ranges (held at the ends outside them) */
+  reveal: { from: 25, to: 115 },
   beats: {
-    ice: { from: 24, to: 150 },
-    milk: { from: 162, to: 296 },
-    espresso: { from: 306, to: 440 },
+    ice: { from: 110, to: 205 },
+    milk: { from: 205, to: 320 },
+    espresso: { from: 320, to: 500 },
   },
-  /**
-   * rise: a band of milk rises through the screen (old footage above it, new below)
-   * fall: a band of espresso pours down through it (old below, new above)
-   * reveal: one edge rises; below it the canvas is clear and the page shows
-   */
-  wipes: [
-    { kind: "rise", from: 138, to: 186, out: "ice", in: "milk" },
-    { kind: "fall", from: 282, to: 330, out: "milk", in: "espresso" },
-    { kind: "reveal", from: 458, to: 510, out: "espresso", in: null },
-  ],
+  finish: { from: 500, to: 590 },
+  cameo: { from: 555, to: 625 },
+  curtain: { from: 610, to: 660 },
   /** the big words: [in-start, in-end, out-start, out-end] */
   words: {
-    ice: [40, 62, 140, 156],
-    milk: [174, 196, 284, 300],
-    espresso: [318, 340, 450, 466],
+    ice: [118, 142, 180, 197],
+    milk: [214, 238, 296, 313],
+    espresso: [330, 356, 446, 464],
   },
-  payoff: { from: 490, to: 560 },
+  payoff: { from: 640, to: 700 },
 } as const satisfies {
   iris: { from: number; to: number };
+  reveal: { from: number; to: number };
   beats: Record<PourBeatId, { from: number; to: number }>;
-  wipes: readonly { kind: "rise" | "fall" | "reveal"; from: number; to: number; out: PourBeatId; in: PourBeatId | null }[];
+  finish: { from: number; to: number };
+  cameo: { from: number; to: number };
+  curtain: { from: number; to: number };
   words: Record<PourBeatId, readonly [number, number, number, number]>;
   payoff: { from: number; to: number };
 };
 
-/** which beat the footage is on at s (the cut is at the middle of each wipe) */
-export function beatAt(s: number): PourBeatId {
-  const [toMilk, toEspresso] = pourPlan.wipes;
-  if (s < (toMilk.from + toMilk.to) / 2) return "ice";
-  if (s < (toEspresso.from + toEspresso.to) / 2) return "milk";
+/** which beat the pour is on at s (null before the first and after the last) */
+export function beatAt(s: number): PourBeatId | null {
+  const { ice, milk, espresso } = pourPlan.beats;
+  if (s < ice.from || s >= espresso.to) return null;
+  if (s < milk.from) return "ice";
+  if (s < espresso.from) return "milk";
   return "espresso";
 }
 
@@ -69,12 +66,15 @@ export const pourSteps = [
   { id: "espresso", word: "espresso", line: "see it swirl down through the milk" },
 ] as const satisfies readonly { id: PourBeatId; word: string; line: string }[];
 
-/** portrait screens get the vertical frame set (true 9:16 framing), the rest the wide one */
-export function pourSetFor(width: number, height: number): "phone" | "desktop" {
-  return width / height < 0.9 ? "phone" : "desktop";
-}
-
-/** the URL of frame i of a set (frame 0 is the poster) */
-export function pourFrameUrl(dir: string, i: number): string {
-  return i === 0 ? `${dir}/poster.webp` : `${dir}/f-${String(i).padStart(3, "0")}.webp`;
-}
+/**
+ * The bridge to the 3D (cafe-motion §1: one writer, one reader). GSAP's
+ * scrubbed timeline tweens `s` itself (already smoothed by the scrub); the
+ * pour's 3D scene reads it every frame. `stuck`: the stage sits at the top of
+ * the screen (raw scroll). Plain numbers, no React state.
+ */
+export const pourView = {
+  s: 0,
+  stuck: false,
+  /** the section is on screen at all */
+  onScreen: false,
+};

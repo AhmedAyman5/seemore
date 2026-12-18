@@ -456,84 +456,47 @@
     contain: strict;
   }
 
-  .pour-canvas {
+  /* the box the 3D View tracks (src/three/stage.tsx): the canvas itself is the page's fixed one */
+  .pour-view {
     position: absolute;
     inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
   }
 
-  /* film grain: GSAP fades the layer, CSS jitters the texture (compositor only) */
-  .pour-grain {
+  /* without the 3D (still loading, or failed): night under the DOM words */
+  .pour-backdrop {
     position: absolute;
     inset: 0;
-    overflow: clip;
+    display: none;
+    background: var(--color-night);
     opacity: 0;
-    /* GSAP scrubs its opacity every frame: its own layer, so that never repaints */
     will-change: opacity;
   }
 
-  .pour-grain::before {
-    content: "";
-    position: absolute;
-    inset: -12%;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-size: 160px;
-    opacity: 0.07;
-    animation: pour-grain 0.9s steps(3) infinite;
+  .pour:not([data-pour="live"]) .pour-backdrop {
+    display: block;
   }
 
-  @keyframes pour-grain {
-    0% {
-      transform: translate(0, 0);
-    }
-    33% {
-      transform: translate(-5%, 3%);
-    }
-    66% {
-      transform: translate(4%, -4%);
-    }
-  }
-
-  /* condensation on the lens */
-  .pour-drops {
+  /* no WebGL: the stills from the real render, crossfading by beat */
+  .pour-backdrop picture {
     position: absolute;
     inset: 0;
+  }
+
+  .pour-backdrop-still {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
     opacity: 0;
-    will-change: transform, opacity;
+    transition: opacity 0.9s var(--ease-scene);
   }
 
-  .pour-drop {
-    position: absolute;
-    inset-inline-start: var(--x);
-    inset-block-start: var(--y);
-    width: var(--size);
-    height: calc(var(--size) * 1.18);
-    border-radius: 50% 50% 48% 48% / 58% 58% 42% 42%;
-    background:
-      radial-gradient(circle at 34% 30%, rgb(255 255 255 / 0.95) 0 9%, transparent 26%),
-      radial-gradient(circle at 50% 64%, rgb(255 255 255 / 0.08) 0 42%, rgb(255 255 255 / 0.32) 64%, transparent 74%);
-    box-shadow: 0 1px 1px rgb(11 30 56 / 0.2);
-    animation: pour-drop var(--time) linear var(--delay) infinite;
+  .pour[data-still="ice"] .pour-backdrop-still[data-still="ice"],
+  .pour[data-still="milk"] .pour-backdrop-still[data-still="milk"],
+  .pour[data-still="espresso"] .pour-backdrop-still[data-still="espresso"] {
+    opacity: 1;
   }
 
-  @keyframes pour-drop {
-    0% {
-      transform: translateY(0);
-      opacity: 0;
-    }
-    10%,
-    86% {
-      opacity: 1;
-    }
-    100% {
-      transform: translateY(var(--fall));
-      opacity: 0;
-    }
-  }
-
-  /* the words sit on night navy, AA over the brightest milk */
+  /* the lines sit on night navy, AA over the brightest highlight on the floor */
   .pour-scrim {
     position: absolute;
     inset-inline: 0;
@@ -576,6 +539,11 @@
     overflow: clip;
     padding-block: 0.08em 0.14em;
     margin-block: -0.08em -0.14em;
+  }
+
+  /* the 3D draws the word behind the glass (mid/high): the DOM keeps it for screen readers */
+  .pour[data-words="3d"] .pour-word-mask {
+    opacity: 0;
   }
 
   .pour-word {
@@ -712,7 +680,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: var(--focus-phone);
+    object-position: 50% 55%;
     opacity: 0;
     transition: opacity 0.9s var(--ease-scene);
   }
@@ -749,7 +717,7 @@
 
   @media (min-aspect-ratio: 9/10) {
     .pour-calm-still {
-      object-position: var(--focus-desktop);
+      object-position: 50% 50%;
     }
   }
 }

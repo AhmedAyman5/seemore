@@ -31,8 +31,10 @@ Notes:
 - `gerstein-regular-demo.otf` — Gerstein demo (FontSpace, Grezline Studio). Full Latin-1, digits, quotes, dashes. License note: `gerstein-license.txt`.
 - Build the shipped `.woff2` files with `npm run assets:fonts` (needs `pip install fonttools brotli`). The body font (Bricolage Grotesque, OFL) is read from the `@fontsource-variable/bricolage-grotesque` dev dependency.
 
-## video/ (stock, Pexels License — NOT in git, see CREDITS.md)
-Originals for the pour (scene 2). They are 43 MB together, so the folder is in `.gitignore`: only the processed frames in `public/assets/pour/` are committed. To rebuild the frames, download each clip again from its Pexels page (the "Free download" button, then the exact size below — Pexels names the file differently, so rename it), save it under `source-assets/video/` with the exact file name below, then run `npm run assets:pour`.
+## video/ (stock, Pexels License — NOT in git, see CREDITS.md on `main`)
+**Unused on this branch (`experiment/3d-pour`):** here the pour is real-time 3D (`src/three/pour/`) and ships no footage, no frames and no `assets:pour` script. `main` keeps the footage version; the clips are listed so it can still be rebuilt there.
+
+Originals for the pour (scene 2) on `main`. They are 43 MB together, so the folder is in `.gitignore`: only the processed frames in `public/assets/pour/` are committed. To rebuild the frames, download each clip again from its Pexels page (the "Free download" button, then the exact size below — Pexels names the file differently, so rename it), save it under `source-assets/video/` with the exact file name below, then run `npm run assets:pour`.
 Atmosphere only: never presented as the café's own place, people or drink.
 
 | beat | save as `source-assets/video/…` | Pexels page | author | download | part used |

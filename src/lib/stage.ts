@@ -15,8 +15,11 @@ import { useSyncExternalStore } from "react";
 //                   the stage stays paused under the overlay
 //   status          the stage chunk reports how far it got; the hero fades its
 //                   poster out once the 3D is "live"
-//   covered         the pour's footage fills the whole screen: nothing of the
-//                   3D can be seen, so the stage sleeps (setStageCovered)
+//   pour            the pour's own 3D (a second View, its own lazy chunk):
+//                   requestPour() once the intro is over and the goat is in
+//                   (or the visitor is halfway through the hero); the pour's
+//                   scene reports "live" after its first drawn frame, and
+//                   whether its big words are drawn in 3D or left to the DOM
 //   heroCup         where the goat's cup is on screen, written by the 3D camera
 //                   each frame it draws; the pour's lens opens from it
 //
@@ -34,14 +37,24 @@ export type StageSnapshot = {
   readonly requested: boolean;
   readonly revealed: boolean;
   readonly status: StageStatus;
-  /** another scene covers the whole screen (the pour's footage): the stage may sleep */
-  readonly covered: boolean;
+  /** the pour's 3D: none → requested (chunk loading, shaders compiling) → live, or failed */
+  readonly pour: PourStatus;
+  /** the pour draws its big words in 3D (mid/high tiers); otherwise the DOM shows them */
+  readonly pourWords3d: boolean;
 };
+
+export type PourStatus = "none" | "requested" | "live" | "failed";
 
 /** a class on <html>: CSS shows the hero poster only once the hero is revealed */
 export const HERO_REVEALED_CLASS = "hero-revealed";
 
-let snapshot: StageSnapshot = { requested: false, revealed: false, status: "idle", covered: false };
+let snapshot: StageSnapshot = {
+  requested: false,
+  revealed: false,
+  status: "idle",
+  pour: "none",
+  pourWords3d: false,
+};
 const listeners = new Set<() => void>();
 
 function set(next: Partial<StageSnapshot>) {
@@ -50,7 +63,8 @@ function set(next: Partial<StageSnapshot>) {
     merged.requested === snapshot.requested &&
     merged.revealed === snapshot.revealed &&
     merged.status === snapshot.status &&
-    merged.covered === snapshot.covered
+    merged.pour === snapshot.pour &&
+    merged.pourWords3d === snapshot.pourWords3d
   ) {
     return;
   }
@@ -71,6 +85,11 @@ export const stage = {
     if (snapshot.status === "fallback" && status !== "fallback") return;
     set({ status });
   },
+  /** chunk side: the pour's 3D drew its first frame (or gave up) */
+  setPour(pour: "live" | "failed", words3d = false): void {
+    if (snapshot.pour === "failed") return;
+    set({ pour, pourWords3d: pour === "live" && words3d });
+  },
 };
 
 /** start loading the 3D chunk (idempotent) */
@@ -84,9 +103,9 @@ export function revealHero(): void {
   set({ revealed: true });
 }
 
-/** a full-screen scene (the pour) hides the stage, or stops hiding it (idempotent) */
-export function setStageCovered(covered: boolean): void {
-  set({ covered });
+/** load the pour's 3D (idempotent): its chunk, its shaders, its first frame */
+export function requestPour(): void {
+  if (snapshot.pour === "none") set({ pour: "requested" });
 }
 
 /**

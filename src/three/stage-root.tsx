@@ -1,6 +1,6 @@
 import { createRoot, extend, type ReconcilerRoot, type RenderProps } from "@react-three/fiber";
 import { Component, Suspense, useInsertionEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Group, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, ShaderMaterial } from "three";
+import { Group, InstancedMesh, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, ShaderMaterial } from "three";
 
 // Our own <Canvas> (R3F's createRoot, the documented custom-canvas route).
 //
@@ -13,7 +13,7 @@ import { Group, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, 
 // later scene must be added to this list (R3F throws a clear error if not).
 // No pointer-event manager either: nothing in the 3D is clicked (the canvas
 // has pointer-events: none; the goat's look reads window events).
-extend({ Group, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, ShaderMaterial });
+extend({ Group, InstancedMesh, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, ShaderMaterial });
 
 type StageRootProps = Omit<RenderProps<HTMLCanvasElement>, "size"> & {
   className?: string;

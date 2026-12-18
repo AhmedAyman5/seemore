@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "assets:images": "node scripts/images.mjs",
     "assets:fonts": "python -P scripts/fonts.py",
-    "assets:pour": "node scripts/pour-frames.mjs"
+    "pour:ice": "node scripts/pour-ice.mjs",
+    "pour:stills": "node scripts/pour-stills.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
